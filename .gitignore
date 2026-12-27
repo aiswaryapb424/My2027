@@ -1,9 +1,12 @@
 node_modules/
+venv/
+.venv/
 .env
 .env.*
 !.env.example
 dist/
-client/dist/
-server/uploads/
+frontend/dist/
+uploads/
+backend/uploads/
 .DS_Store
 *.log

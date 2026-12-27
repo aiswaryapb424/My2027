@@ -20,7 +20,7 @@
 
 ## Environment Setup
 
-1. Copy `.env.example` to `server/.env` (or update the existing `server/.env`):
+1. Copy `backend/.env.example` to `backend/.env` (or update the existing `backend/.env`):
 
 ```env
 PORT=5000
@@ -56,8 +56,8 @@ npm run dev
 - Run backend only: `npm run dev:server`
 - Run frontend only: `npm run dev:client`
 - Build frontend for production: `npm run build`
-- Run automated API integration tests: `node server/tests/verifyAllFlows.mjs`
+- Run automated API integration tests: `node backend/tests/verifyAllFlows.mjs`
 
 ## Documentation
 
-For complete architectural details, database schemas, API endpoint reference, calculations, and verification results, see [PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md).
+For complete architectural details, database schemas, API endpoint reference, calculations, and verification results, see [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md).
