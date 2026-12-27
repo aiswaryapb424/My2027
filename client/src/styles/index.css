@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+@theme {
+  --color-burgundy: #531B24;
+  --color-burgundy-dark: #3F131A;
+  --color-wine: #6A2931;
+  --color-taupe: #C6B7A2;
+  --color-beige: #E7D8C3;
+  --color-ivory: #F3ECE2;
+  --color-ivory-light: #FAF6F0;
+  --color-ink: #2D1418;
+  --color-ink-muted: #6E585B;
+
+  --font-serif: "Cormorant Garamond", Georgia, Cambria, serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #F3ECE2;
+    color: #2D1418;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-serif);
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    &:focus-visible {
+      outline: 2px solid #6A2931;
+      outline-offset: 2px;
+    }
+  }
+}
+
+/* Custom subtle scrollbars matching palette */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F3ECE2;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #C6B7A2;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #6A2931;
+}
+
+/* Square custom checkbox for tasks */
+.elevate-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  min-width: 1.15rem;
+  border: 1.75px solid #6A2931;
+  border-radius: 4px;
+  background-color: #FAF6F0;
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.elevate-checkbox:hover {
+  border-color: #531B24;
+  background-color: #F3ECE2;
+}
+
+.elevate-checkbox:checked {
+  background-color: #531B24;
+  border-color: #531B24;
+}
+
+.elevate-checkbox:checked::after {
+  content: "";
+  width: 0.35rem;
+  height: 0.6rem;
+  border: solid #F3ECE2;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+}
