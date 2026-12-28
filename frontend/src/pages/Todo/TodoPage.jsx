@@ -1,178 +1,217 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Plus,
-  Trash2,
-  Pencil,
-  Droplets,
-  Minus,
-  FileText,
-  CheckSquare,
   Calendar,
-  Save,
-  X,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CheckCircle2,
+  Droplets,
+  Leaf,
+  ListChecks,
+  Minus,
+  NotebookPen,
+  Pencil,
+  Plus,
+  Smile,
+  Trash2,
   Check,
-  Sparkles,
+  X,
+  BookmarkCheck,
 } from 'lucide-react';
 import { api, getErrorMessage } from '../../api/client';
 import { useAuth } from '../../store/AuthContext';
 import { useToast } from '../../store/ToastContext';
-import { EmptyState } from '../../components/EmptyState';
-import { LoadingSpinner } from '../../components/LoadingSpinner';
-import { ConfirmModal } from '../../components/ConfirmModal';
-import { formatDateDisplay, getTodayInputDate, toInputDate } from '../../utils/formatters';
 
-const TASK_FILTERS = [
-  { key: 'all', label: 'All' },
-  { key: 'today', label: 'Today' },
-  { key: 'upcoming', label: 'Upcoming' },
-  { key: 'completed', label: 'Completed' },
+const MOODS = [
+  { id: 'happy', emoji: '😊', label: 'Happy' },
+  { id: 'calm', emoji: '😌', label: 'Calm' },
+  { id: 'sad', emoji: '😔', label: 'Sad' },
+  { id: 'stressed', emoji: '😫', label: 'Stressed' },
+  { id: 'tired', emoji: '😴', label: 'Tired' },
+  { id: 'excited', emoji: '🤩', label: 'Excited' },
+  { id: 'okay', emoji: '😐', label: 'Okay' },
 ];
 
-const PRIORITY_STYLES = {
-  High: 'bg-[#531B24]/15 text-[#531B24] border-[#531B24]/30',
-  Medium: 'bg-[#E7D8C3] text-[#6A2931] border-[#C6B7A2]',
-  Low: 'bg-[#F3ECE2] text-[#6E585B] border-[#C6B7A2]',
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DEFAULT_INTENTION = 'Small, unhurried steps count just as much as big milestones.';
+
+const formatDateKey = (date = new Date()) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 };
 
-const emptyTaskForm = () => ({
-  title: '',
-  description: '',
-  dueDate: getTodayInputDate(),
-  dueTime: '',
-  priority: 'Medium',
-  category: '',
-});
+const parseDateKey = (key) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+const formatFullDate = (key) =>
+  parseDateKey(key).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+const formatShortMonthDate = (key) =>
+  parseDateKey(key).toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+const formatTimeStamp = (iso) => {
+  if (!iso) return 'Saved';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Saved';
+  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+};
 
 export const TodoPage = () => {
   const { user, updateUser } = useAuth();
   const { showToast } = useToast();
 
-  // Tasks state
-  const [tasks, setTasks] = useState([]);
-  const [filter, setFilter] = useState('all');
-  const [loadingTasks, setLoadingTasks] = useState(true);
-  const [showTaskForm, setShowTaskForm] = useState(false);
-  const [editingTaskId, setEditingTaskId] = useState(null);
-  const [taskForm, setTaskForm] = useState(emptyTaskForm());
-  const [savingTask, setSavingTask] = useState(false);
+  const todayKey = formatDateKey(new Date());
+  const nowInitial = new Date();
 
-  // Water intake state
+  // Calendar & selected date state
+  const [viewYear, setViewYear] = useState(nowInitial.getFullYear());
+  const [viewMonth, setViewMonth] = useState(nowInitial.getMonth()); // 0-indexed
+  const [selectedKey, setSelectedKey] = useState(todayKey);
+  const [calendarIndicators, setCalendarIndicators] = useState({});
+
+  // Live digital clock state
+  const [clockNow, setClockNow] = useState(() => new Date());
+
+  // Tasks for selected date
+  const [tasks, setTasks] = useState([]);
+  const [loadingTasks, setLoadingTasks] = useState(true);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [addingTask, setAddingTask] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [editingTaskTitle, setEditingTaskTitle] = useState('');
+
+  // Journal, Mood & Daily Intention for selected date
+  const [mood, setMood] = useState(null);
+  const [journalText, setJournalText] = useState('');
+  const [savedJournalText, setSavedJournalText] = useState('');
+  const [journalSavedAt, setJournalSavedAt] = useState(null);
+  const [isEditingJournal, setIsEditingJournal] = useState(true);
+  const [savingJournal, setSavingJournal] = useState(false);
+
+  const [intention, setIntention] = useState('');
+  const [editingIntention, setEditingIntention] = useState(false);
+  const [intentionInput, setIntentionInput] = useState('');
+  const [savingIntention, setSavingIntention] = useState(false);
+
+  // Water intake for selected date
   const [water, setWater] = useState({
-    date: getTodayInputDate(),
+    date: todayKey,
     glasses: 0,
     dailyGoal: user?.preferences?.dailyWaterGoal || 8,
   });
-  const [waterHistory, setWaterHistory] = useState([]);
-  const [editingWaterGoal, setEditingWaterGoal] = useState(false);
-  const [waterGoalInput, setWaterGoalInput] = useState(
-    String(user?.preferences?.dailyWaterGoal || 8)
-  );
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalInput, setGoalInput] = useState(String(user?.preferences?.dailyWaterGoal || 8));
   const [updatingWater, setUpdatingWater] = useState(false);
 
-  // Notes state
-  const [notes, setNotes] = useState([]);
-  const [loadingNotes, setLoadingNotes] = useState(true);
-  const [selectedNoteId, setSelectedNoteId] = useState(null);
-  const [noteTitle, setNoteTitle] = useState('');
-  const [noteContent, setNoteContent] = useState('');
-  const [savingNote, setSavingNote] = useState(false);
+  // Live clock tick every second
+  useEffect(() => {
+    const id = setInterval(() => setClockNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
 
-  // Confirm delete modal
-  const [confirmDelete, setConfirmDelete] = useState(null);
-  const [deleting, setDeleting] = useState(false);
-
-  const fetchTasks = useCallback(async (activeFilter = filter) => {
-    setLoadingTasks(true);
+  // Fetch calendar indicators for visible month
+  const fetchCalendarIndicators = useCallback(async (year, monthIndex) => {
     try {
-      const { data } = await api.get(`/tasks?filter=${activeFilter}`);
-      setTasks(data.data.tasks || []);
-    } catch (err) {
-      showToast(getErrorMessage(err, 'Failed to load tasks.'), 'error');
-    } finally {
-      setLoadingTasks(false);
+      const { data } = await api.get(
+        `/journal/calendar?year=${year}&month=${monthIndex + 1}`
+      );
+      setCalendarIndicators(data.data.indicators || {});
+    } catch {
+      // Silently fail indicator refresh to avoid noisy toasts
     }
-  }, [filter, showToast]);
-
-  const fetchWater = useCallback(async () => {
-    try {
-      const { data } = await api.get('/water-intake');
-      setWater(data.data.record);
-      setWaterHistory(data.data.history || []);
-      setWaterGoalInput(String(data.data.record.dailyGoal));
-    } catch (err) {
-      showToast(getErrorMessage(err, 'Failed to load water intake.'), 'error');
-    }
-  }, [showToast]);
-
-  const fetchNotes = useCallback(async () => {
-    setLoadingNotes(true);
-    try {
-      const { data } = await api.get('/notes');
-      setNotes(data.data.notes || []);
-    } catch (err) {
-      showToast(getErrorMessage(err, 'Failed to load notes.'), 'error');
-    } finally {
-      setLoadingNotes(false);
-    }
-  }, [showToast]);
+  }, []);
 
   useEffect(() => {
-    fetchTasks(filter);
-  }, [filter, fetchTasks]);
+    fetchCalendarIndicators(viewYear, viewMonth);
+  }, [viewYear, viewMonth, fetchCalendarIndicators]);
 
-  useEffect(() => {
-    fetchWater();
-    fetchNotes();
-  }, [fetchWater, fetchNotes]);
-
-  // Task handlers
-  const openCreateTask = () => {
-    setEditingTaskId(null);
-    setTaskForm(emptyTaskForm());
-    setShowTaskForm(true);
-  };
-
-  const openEditTask = (task) => {
-    setEditingTaskId(task._id);
-    setTaskForm({
-      title: task.title || '',
-      description: task.description || '',
-      dueDate: toInputDate(task.dueDate),
-      dueTime: task.dueTime || '',
-      priority: task.priority || 'Medium',
-      category: task.category || '',
-    });
-    setShowTaskForm(true);
-  };
-
-  const handleSaveTask = async (e) => {
-    e.preventDefault();
-    if (!taskForm.title.trim()) {
-      showToast('Please enter a task title.', 'error');
-      return;
-    }
-
-    setSavingTask(true);
-    try {
-      const payload = {
-        ...taskForm,
-        dueDate: taskForm.dueDate || null,
-      };
-      if (editingTaskId) {
-        await api.put(`/tasks/${editingTaskId}`, payload);
-        showToast('Task updated.');
-      } else {
-        await api.post('/tasks', payload);
-        showToast('Task added.');
-      }
-      setShowTaskForm(false);
+  // Fetch all data for the selected date
+  const fetchDayData = useCallback(
+    async (dateKey) => {
+      setLoadingTasks(true);
       setEditingTaskId(null);
-      setTaskForm(emptyTaskForm());
-      fetchTasks(filter);
+      setEditingGoal(false);
+      setEditingIntention(false);
+
+      try {
+        const [tasksRes, journalRes, waterRes] = await Promise.all([
+          api.get(`/tasks?date=${dateKey}`),
+          api.get(`/journal?date=${dateKey}`),
+          api.get(`/water-intake?date=${dateKey}`),
+        ]);
+
+        setTasks(tasksRes.data.data.tasks || []);
+
+        const entry = journalRes.data.data.entry || {};
+        setMood(entry.mood || null);
+        const jText = entry.journal || '';
+        setJournalText(jText);
+        setSavedJournalText(jText);
+        setJournalSavedAt(entry.journalSavedAt || null);
+        setIsEditingJournal(!jText.trim());
+        setIntention(entry.intention || '');
+        setIntentionInput(entry.intention || '');
+
+        const wRec = waterRes.data.data.record || {
+          date: dateKey,
+          glasses: 0,
+          dailyGoal: user?.preferences?.dailyWaterGoal || 8,
+        };
+        setWater(wRec);
+        setGoalInput(String(wRec.dailyGoal));
+      } catch (err) {
+        showToast(getErrorMessage(err, 'Failed to load data for this date.'), 'error');
+      } finally {
+        setLoadingTasks(false);
+      }
+    },
+    [showToast, user?.preferences?.dailyWaterGoal]
+  );
+
+  useEffect(() => {
+    fetchDayData(selectedKey);
+  }, [selectedKey, fetchDayData]);
+
+  // Refresh indicators helper when data changes
+  const refreshIndicatorsIfInView = useCallback(() => {
+    fetchCalendarIndicators(viewYear, viewMonth);
+  }, [fetchCalendarIndicators, viewYear, viewMonth]);
+
+  // --- TASK HANDLERS ---
+  const handleAddTask = async (e) => {
+    e.preventDefault();
+    const title = newTaskTitle.trim();
+    if (!title) return;
+
+    setAddingTask(true);
+    try {
+      const { data } = await api.post('/tasks', {
+        title,
+        dueDate: selectedKey,
+        priority: 'Medium',
+      });
+      setTasks((prev) => [data.data.task, ...prev]);
+      setNewTaskTitle('');
+      refreshIndicatorsIfInView();
+      showToast('Task added.');
     } catch (err) {
-      showToast(getErrorMessage(err, 'Could not save task.'), 'error');
+      showToast(getErrorMessage(err, 'Could not add task.'), 'error');
     } finally {
-      setSavingTask(false);
+      setAddingTask(false);
     }
   };
 
@@ -181,28 +220,113 @@ export const TodoPage = () => {
       const { data } = await api.put(`/tasks/${task._id}`, {
         isCompleted: !task.isCompleted,
       });
-      setTasks((prev) => {
-        const updated = prev.map((t) => (t._id === task._id ? data.data.task : t));
-        if (filter === 'upcoming' && data.data.task.isCompleted) {
-          return updated.filter((t) => !t.isCompleted);
-        }
-        if (filter === 'completed' && !data.data.task.isCompleted) {
-          return updated.filter((t) => t.isCompleted);
-        }
-        return updated;
-      });
+      setTasks((prev) => prev.map((t) => (t._id === task._id ? data.data.task : t)));
     } catch (err) {
-      showToast(getErrorMessage(err, 'Could not update task status.'), 'error');
+      showToast(getErrorMessage(err, 'Could not update task.'), 'error');
     }
   };
 
-  // Water handlers
-  const handleWaterAction = async (action) => {
+  const startEditTask = (task) => {
+    setEditingTaskId(task._id);
+    setEditingTaskTitle(task.title);
+  };
+
+  const handleSaveTaskEdit = async (taskId) => {
+    const trimmed = editingTaskTitle.trim();
+    if (!trimmed) {
+      showToast('Task title cannot be empty.', 'error');
+      return;
+    }
+    try {
+      const { data } = await api.put(`/tasks/${taskId}`, { title: trimmed });
+      setTasks((prev) => prev.map((t) => (t._id === taskId ? data.data.task : t)));
+      setEditingTaskId(null);
+      showToast('Task updated.');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Could not update task.'), 'error');
+    }
+  };
+
+  const handleDeleteTask = async (taskId) => {
+    try {
+      await api.delete(`/tasks/${taskId}`);
+      setTasks((prev) => prev.filter((t) => t._id !== taskId));
+      refreshIndicatorsIfInView();
+      showToast('Task removed.');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Could not delete task.'), 'error');
+    }
+  };
+
+  // --- CALENDAR HANDLERS ---
+  const handlePrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const handleJumpToday = () => {
+    const now = new Date();
+    setViewYear(now.getFullYear());
+    setViewMonth(now.getMonth());
+    setSelectedKey(formatDateKey(now));
+  };
+
+  // --- MOOD HANDLERS ---
+  const handleSelectMood = async (moodId) => {
+    const previousMood = mood;
+    setMood(moodId);
+    try {
+      await api.put('/journal', { date: selectedKey, mood: moodId });
+      refreshIndicatorsIfInView();
+    } catch (err) {
+      setMood(previousMood);
+      showToast(getErrorMessage(err, 'Could not save mood.'), 'error');
+    }
+  };
+
+  // --- DAILY INTENTION HANDLERS ---
+  const handleSaveIntention = async (e) => {
+    e.preventDefault();
+    setSavingIntention(true);
+    try {
+      const { data } = await api.put('/journal', {
+        date: selectedKey,
+        intention: intentionInput.trim(),
+      });
+      setIntention(data.data.entry.intention || '');
+      setEditingIntention(false);
+      refreshIndicatorsIfInView();
+      showToast('Daily intention saved.');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Could not save daily intention.'), 'error');
+    } finally {
+      setSavingIntention(false);
+    }
+  };
+
+  // --- WATER INTAKE HANDLERS ---
+  const handleWaterUpdate = async (payload) => {
     setUpdatingWater(true);
     try {
-      const { data } = await api.post('/water-intake', { action });
+      const { data } = await api.post('/water-intake', {
+        date: selectedKey,
+        ...payload,
+      });
       setWater(data.data.record);
-      fetchWater();
+      refreshIndicatorsIfInView();
     } catch (err) {
       showToast(getErrorMessage(err, 'Could not update water intake.'), 'error');
     } finally {
@@ -212,710 +336,943 @@ export const TodoPage = () => {
 
   const handleSaveWaterGoal = async (e) => {
     e.preventDefault();
-    const parsed = parseInt(waterGoalInput, 10);
+    const parsed = parseInt(goalInput, 10);
     if (Number.isNaN(parsed) || parsed < 1 || parsed > 30) {
       showToast('Daily goal must be between 1 and 30 glasses.', 'error');
       return;
     }
     setUpdatingWater(true);
     try {
-      const { data } = await api.put('/water-intake', { dailyGoal: parsed });
+      const { data } = await api.put('/water-intake', {
+        date: selectedKey,
+        dailyGoal: parsed,
+      });
       setWater(data.data.record);
-      setEditingWaterGoal(false);
+      setEditingGoal(false);
       if (user) {
         updateUser({
           ...user,
           preferences: { ...user.preferences, dailyWaterGoal: parsed },
         });
       }
-      showToast('Daily water goal updated.');
+      showToast('Daily hydration goal updated.');
     } catch (err) {
-      showToast(getErrorMessage(err, 'Could not update daily goal.'), 'error');
+      showToast(getErrorMessage(err, 'Could not update hydration goal.'), 'error');
     } finally {
       setUpdatingWater(false);
     }
   };
 
-  // Notes handlers
-  const startNewNote = () => {
-    setSelectedNoteId(null);
-    setNoteTitle('');
-    setNoteContent('');
-  };
-
-  const selectNote = (note) => {
-    setSelectedNoteId(note._id);
-    setNoteTitle(note.title);
-    setNoteContent(note.content || '');
-  };
-
-  const handleSaveNote = async (e) => {
-    e.preventDefault();
-    if (!noteTitle.trim()) {
-      showToast('Please enter a note title.', 'error');
-      return;
-    }
-    setSavingNote(true);
+  // --- JOURNAL HANDLERS ---
+  const handleSaveJournal = async () => {
+    setSavingJournal(true);
     try {
-      if (selectedNoteId) {
-        const { data } = await api.put(`/notes/${selectedNoteId}`, {
-          title: noteTitle.trim(),
-          content: noteContent,
-        });
-        setNotes((prev) => prev.map((n) => (n._id === selectedNoteId ? data.data.note : n)));
-        showToast('Note updated.');
-      } else {
-        const { data } = await api.post('/notes', {
-          title: noteTitle.trim(),
-          content: noteContent,
-        });
-        setNotes((prev) => [data.data.note, ...prev]);
-        setSelectedNoteId(data.data.note._id);
-        showToast('Note saved.');
-      }
+      const { data } = await api.put('/journal', {
+        date: selectedKey,
+        journal: journalText,
+      });
+      const entry = data.data.entry;
+      setSavedJournalText(entry.journal || '');
+      setJournalText(entry.journal || '');
+      setJournalSavedAt(entry.journalSavedAt || null);
+      setIsEditingJournal(!(entry.journal && entry.journal.trim()));
+      refreshIndicatorsIfInView();
+      showToast(entry.journal?.trim() ? 'Journal entry saved.' : 'Journal entry cleared.');
     } catch (err) {
-      showToast(getErrorMessage(err, 'Could not save note.'), 'error');
+      showToast(getErrorMessage(err, 'Could not save journal entry.'), 'error');
     } finally {
-      setSavingNote(false);
+      setSavingJournal(false);
     }
   };
 
-  // Confirm delete handler
-  const executeDelete = async () => {
-    if (!confirmDelete) return;
-    setDeleting(true);
-    try {
-      if (confirmDelete.type === 'task') {
-        await api.delete(`/tasks/${confirmDelete.id}`);
-        setTasks((prev) => prev.filter((t) => t._id !== confirmDelete.id));
-        showToast('Task deleted.');
-      } else if (confirmDelete.type === 'note') {
-        await api.delete(`/notes/${confirmDelete.id}`);
-        setNotes((prev) => prev.filter((n) => n._id !== confirmDelete.id));
-        if (selectedNoteId === confirmDelete.id) {
-          startNewNote();
+  // Derived values
+  const totalTasks = tasks.length;
+  const completedTasks = tasks.filter((t) => t.isCompleted).length;
+  const taskPercent = totalTasks === 0 ? 0 : Math.round((completedTasks / totalTasks) * 100);
+
+  const waterPercent = Math.min(
+    100,
+    Math.round((water.glasses / Math.max(1, water.dailyGoal)) * 100)
+  );
+  const totalDropButtons = Math.min(20, Math.max(water.dailyGoal, water.glasses));
+
+  // Clock formatting
+  const rawHours = clockNow.getHours();
+  const clockHours = String(rawHours % 12 || 12).padStart(2, '0');
+  const clockMins = String(clockNow.getMinutes()).padStart(2, '0');
+  const clockSecs = String(clockNow.getSeconds()).padStart(2, '0');
+  const clockAmPm = rawHours >= 12 ? 'PM' : 'AM';
+  const clockWeekday = clockNow.toLocaleDateString('en-US', { weekday: 'long' });
+  const clockFullDate = clockNow.toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const headerTodayDisplay = clockNow.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  // Calendar grid generation
+  const firstOfMonth = new Date(viewYear, viewMonth, 1);
+  const monthYearLabel = firstOfMonth.toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+  const startWeekday = firstOfMonth.getDay();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+  const selectedMoodObj = mood ? MOODS.find((m) => m.id === mood) : null;
+
+  const dateBadge =
+    selectedKey === todayKey
+      ? {
+          label: 'Today',
+          className: 'bg-[#531B24]/10 text-[#531B24]',
         }
-        showToast('Note deleted.');
-      }
-      setConfirmDelete(null);
-    } catch (err) {
-      showToast(getErrorMessage(err, 'Could not delete item.'), 'error');
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const completedTasksCount = tasks.filter((t) => t.isCompleted).length;
-  const totalTasksCount = tasks.length;
-  const taskPercent =
-    totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : 0;
-
-  const waterPercent =
-    water.dailyGoal > 0 ? Math.min(100, Math.round((water.glasses / water.dailyGoal) * 100)) : 0;
-  const waterGoalReached = water.glasses >= water.dailyGoal;
+      : selectedKey < todayKey
+        ? {
+            label: 'Past Entry',
+            className: 'bg-[#FCF9F4] text-[#6B5A5B] border border-[#C6B7A2]',
+          }
+        : {
+            label: 'Upcoming',
+            className: 'bg-[#FCF9F4] text-[#531B24] border border-[#C6B7A2]',
+          };
 
   return (
-    <div className="space-y-8">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-[#6A2931] font-medium">
-            Daily Workspace
-          </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#531B24] mt-1">
-            To-Do, Notes &amp; Hydration
+    <div
+      className="max-w-6xl mx-auto flex flex-col gap-8 text-[#531B24]"
+      style={{ fontFamily: '"Commissioner", "DM Sans", sans-serif' }}
+    >
+      {/* 1. PAGE HEADER */}
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[#E7D8C3]">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6B5A5B]">
+              Daily Planner &amp; Journal
+            </span>
+            {/* Delicate botanical sprig */}
+            <svg
+              aria-hidden="true"
+              className="w-4 h-4 text-[#531B24]/60"
+              viewBox="0 0 24 24"
+              fill="none"
+            >
+              <path
+                d="M5 19C9 15 13 10 19 5"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+              />
+              <path
+                d="M10 14C8 11 9 8 12 7C13 10 12 13 10 14Z"
+                stroke="currentColor"
+                strokeWidth="1.2"
+              />
+              <path
+                d="M14 10C17 9 19 10 19 13C16 13 14 12 14 10Z"
+                stroke="currentColor"
+                strokeWidth="1.2"
+              />
+            </svg>
+          </div>
+          <h1
+            className="text-[30px] md:text-[40px] leading-[1.18] font-semibold tracking-[-0.015em] text-[#531B24]"
+            style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
+          >
+            Your Day, Your Way.
           </h1>
-          <p className="text-sm text-[#6E585B] mt-1">
-            Organise your tasks, capture personal thoughts, and stay hydrated throughout the day.
+          <p className="text-sm text-[#6B5A5B] max-w-2xl leading-relaxed">
+            Make space for productivity, reflection and little moments of happiness.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreateTask}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] text-sm font-medium transition-colors shadow-sm cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Task</span>
-        </button>
-      </div>
 
-      {/* Top Grid: Task Checklist (left 2 cols) + Water Intake (right 1 col) */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        {/* SECTION 1: TASK CHECKLIST */}
-        <section className="xl:col-span-2 bg-[#FAF6F0] border border-[#C6B7A2]/60 rounded-2xl p-5 sm:p-6 shadow-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[#E7D8C3] flex items-center justify-center text-[#531B24]">
-                <CheckSquare className="w-4 h-4" />
+        {/* Dynamic Today Date Pill */}
+        <div className="inline-flex items-center gap-2.5 self-start md:self-auto px-4 py-2 rounded-full bg-[#FCF9F4] border border-[#E7D8C3] shadow-xs">
+          <Calendar className="w-4 h-4 text-[#531B24]" aria-hidden="true" />
+          <span
+            className="text-xs font-medium text-[#531B24] tabular-nums"
+            style={{ fontFamily: '"Spline Sans Mono", monospace' }}
+          >
+            {headerTodayDisplay}
+          </span>
+        </div>
+      </header>
+
+      {/* 2. TOP: PROMINENT FULL-WIDTH TASKS FOR THE DAY BOX */}
+      <section aria-label="Tasks for the Day">
+        <article className="bg-[#FCF9F4] text-[#531B24] border border-[#E7D8C3] rounded-2xl p-6 sm:p-7 shadow-xs flex flex-col gap-5">
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-[#E7D8C3] text-[#531B24] flex items-center justify-center shrink-0">
+                <ListChecks className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h2 className="font-display text-2xl font-semibold text-[#531B24]">
-                  Task Checklist
+                <h2
+                  className="text-[26px] sm:text-[28px] leading-tight font-semibold text-[#531B24]"
+                  style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
+                >
+                  Tasks for the Day
                 </h2>
-                <p className="text-xs text-[#6E585B]">
-                  {completedTasksCount} of {totalTasksCount} completed ({taskPercent}%)
+                <p className="text-[13px] text-[#6B5A5B] tabular-nums">
+                  {totalTasks === 0
+                    ? '0 tasks for this date'
+                    : `${completedTasks} of ${totalTasks} completed`}
                 </p>
               </div>
             </div>
 
-            {/* Filter Pills */}
-            <div className="flex flex-wrap gap-1.5">
-              {TASK_FILTERS.map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  onClick={() => setFilter(f.key)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                    filter === f.key
-                      ? 'bg-[#531B24] text-[#F3ECE2]'
-                      : 'bg-[#F3ECE2] text-[#6E585B] hover:bg-[#E7D8C3] hover:text-[#531B24]'
-                  }`}
+            <span
+              className="px-3 py-1 rounded-full bg-[#E7D8C3] text-[#531B24] text-xs font-medium tabular-nums"
+              style={{ fontFamily: '"Spline Sans Mono", monospace' }}
+            >
+              {taskPercent}%
+            </span>
+          </header>
+
+          {/* Progress Bar */}
+          <div className="w-full h-2 rounded-full bg-[#E7D8C3] overflow-hidden">
+            <div
+              className="h-full bg-[#531B24] rounded-full transition-all duration-300"
+              style={{ width: `${taskPercent}%` }}
+            />
+          </div>
+
+          {/* Add New Task Form */}
+          <form
+            onSubmit={handleAddTask}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          >
+            <input
+              type="text"
+              value={newTaskTitle}
+              onChange={(e) => setNewTaskTitle(e.target.value)}
+              placeholder={`Add a task for ${formatShortMonthDate(selectedKey)}...`}
+              aria-label="New task title"
+              className="flex-1 min-w-0 rounded-lg border border-[#C6B7A2] bg-[#F3ECE2] text-[#531B24] placeholder:text-[#6B5A5B] px-3.5 py-2.5 text-sm focus:border-[#531B24]"
+            />
+            <button
+              type="submit"
+              disabled={addingTask || !newTaskTitle.trim()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] px-4 py-2.5 text-sm font-medium transition-colors shrink-0 disabled:opacity-60 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>{addingTask ? 'Adding...' : 'Add Task'}</span>
+            </button>
+          </form>
+
+          {/* Task List or Empty State */}
+          {loadingTasks ? (
+            <div className="py-6 text-center text-sm text-[#6B5A5B]">Loading tasks...</div>
+          ) : tasks.length === 0 ? (
+            <div className="flex flex-col items-center justify-center text-center gap-2 py-8 px-4 rounded-xl border border-dashed border-[#C6B7A2] bg-[#F3ECE2]/50">
+              <CheckCircle2 className="w-7 h-7 text-[#6B5A5B]" aria-hidden="true" />
+              <p className="text-base font-semibold text-[#531B24]">No tasks planned yet</p>
+              <p className="text-[13px] text-[#6B5A5B] max-w-xs">
+                Add a gentle priority above to organize this day.
+              </p>
+            </div>
+          ) : (
+            <ul className="flex flex-col gap-2.5">
+              {tasks.map((task) => {
+                const isEditing = editingTaskId === task._id;
+                return (
+                  <li
+                    key={task._id}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[#E7D8C3] bg-[#F3ECE2]/55 hover:bg-[#E7D8C3]/40 transition-colors"
+                  >
+                    {isEditing ? (
+                      <div className="flex items-center gap-2 flex-1 min-w-0">
+                        <input
+                          type="text"
+                          value={editingTaskTitle}
+                          onChange={(e) => setEditingTaskTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveTaskEdit(task._id);
+                            if (e.key === 'Escape') setEditingTaskId(null);
+                          }}
+                          autoFocus
+                          className="flex-1 min-w-0 rounded-lg border border-[#C6B7A2] bg-[#FCF9F4] px-3 py-1.5 text-sm text-[#531B24]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveTaskEdit(task._id)}
+                          aria-label="Save task edit"
+                          className="p-1.5 rounded-lg bg-[#531B24] text-[#F3ECE2] hover:bg-[#6A2931] cursor-pointer"
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingTaskId(null)}
+                          aria-label="Cancel task edit"
+                          className="p-1.5 rounded-lg border border-[#C6B7A2] text-[#6B5A5B] hover:text-[#531B24] cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <label className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={task.isCompleted}
+                            onChange={() => handleToggleTask(task)}
+                            aria-label={`Mark "${task.title}" as ${task.isCompleted ? 'incomplete' : 'completed'}`}
+                            className="elevate-checkbox shrink-0"
+                          />
+                          <span
+                            className={`text-sm break-words ${
+                              task.isCompleted
+                                ? 'text-[#6B5A5B] line-through'
+                                : 'text-[#531B24]'
+                            }`}
+                          >
+                            {task.title}
+                          </span>
+                        </label>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEditTask(task)}
+                            aria-label={`Edit task: ${task.title}`}
+                            className="text-[#6B5A5B] hover:text-[#531B24] p-1.5 rounded-lg hover:bg-[#E7D8C3]/60 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTask(task._id)}
+                            aria-label={`Remove task: ${task.title}`}
+                            className="text-[#6B5A5B] hover:text-[#531B24] p-1.5 rounded-lg hover:bg-[#E7D8C3]/60 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </article>
+      </section>
+
+      {/* 3. MIDDLE: MONTHLY CALENDAR (~70%) + DIGITAL CLOCK & DAILY INTENTION (~30%) */}
+      <section aria-label="Calendar and Clock" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Monthly Calendar (Left 8 cols) */}
+        <article className="lg:col-span-8 bg-[#FCF9F4] text-[#531B24] border border-[#E7D8C3] rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col gap-5">
+          {/* Calendar Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-[#E7D8C3] text-[#531B24] flex items-center justify-center shrink-0">
+                <CalendarDays className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2
+                  className="text-[26px] sm:text-[28px] leading-tight font-semibold text-[#531B24]"
+                  style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
                 >
-                  {f.label}
-                </button>
-              ))}
+                  {monthYearLabel}
+                </h2>
+                <p className="text-[13px] text-[#6B5A5B]">
+                  Select any date to view or record your day
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleJumpToday}
+                className="px-3 py-1.5 rounded-lg border border-[#E7D8C3] bg-[#F3ECE2] text-[#531B24] hover:bg-[#E7D8C3] text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={handlePrevMonth}
+                aria-label="Previous month"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#E7D8C3] bg-[#FCF9F4] text-[#531B24] hover:bg-[#E7D8C3] transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                aria-label="Next month"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#E7D8C3] bg-[#FCF9F4] text-[#531B24] hover:bg-[#E7D8C3] transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          {/* Progress Bar */}
-          {totalTasksCount > 0 && (
-            <div className="mb-5">
-              <div className="h-2 rounded-full bg-[#E7D8C3] overflow-hidden">
-                <div
-                  className="h-full bg-[#6A2931] rounded-full transition-all duration-300"
-                  style={{ width: `${taskPercent}%` }}
-                />
+          {/* Weekday Headers */}
+          <div className="grid grid-cols-7 gap-1.5 sm:gap-2 text-center border-b border-[#E7D8C3] pb-2">
+            {WEEKDAYS.map((day) => (
+              <span
+                key={day}
+                className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B5A5B] py-1"
+              >
+                {day}
+              </span>
+            ))}
+          </div>
+
+          {/* Calendar Days Grid */}
+          <div className="grid grid-cols-7 gap-1.5 sm:gap-2" role="grid" aria-label="Monthly calendar">
+            {Array.from({ length: startWeekday }).map((_, i) => (
+              <div key={`blank-${i}`} className="min-h-[58px] sm:min-h-[68px]" />
+            ))}
+
+            {Array.from({ length: daysInMonth }).map((_, idx) => {
+              const day = idx + 1;
+              const key = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(
+                day
+              ).padStart(2, '0')}`;
+              const isToday = key === todayKey;
+              const isSelected = key === selectedKey;
+              const indicator = calendarIndicators[key];
+              const cellMood = indicator?.mood
+                ? MOODS.find((m) => m.id === indicator.mood)
+                : null;
+              const hasSaved = Boolean(indicator?.hasEntry);
+
+              let cellStyle =
+                'bg-[#F3ECE2]/40 hover:bg-[#E7D8C3]/60 border border-transparent text-[#531B24]';
+              if (isSelected && !isToday) {
+                cellStyle = 'bg-[#E7D8C3] border-2 border-[#531B24] text-[#531B24] shadow-xs';
+              } else if (isSelected && isToday) {
+                cellStyle = 'bg-[#E7D8C3]/75 border-2 border-[#531B24] text-[#531B24] shadow-xs';
+              }
+
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSelectedKey(key)}
+                  aria-label={formatFullDate(key)}
+                  aria-pressed={isSelected}
+                  className={`min-h-[58px] sm:min-h-[68px] rounded-xl p-1.5 flex flex-col items-center justify-between transition-colors cursor-pointer ${cellStyle}`}
+                >
+                  <span
+                    className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-medium tabular-nums ${
+                      isToday ? 'bg-[#531B24] text-[#F3ECE2] text-xs font-semibold' : ''
+                    }`}
+                  >
+                    {day}
+                  </span>
+
+                  <div className="h-4 flex items-center justify-center gap-1">
+                    {cellMood ? (
+                      <span className="text-[12px] leading-none" title={cellMood.label}>
+                        {cellMood.emoji}
+                      </span>
+                    ) : hasSaved ? (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-[#6A2931]"
+                        title="Saved entry"
+                      />
+                    ) : null}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Calendar Legend */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E7D8C3] text-[#6B5A5B] text-[13px]">
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-[#531B24] inline-block" />
+                <span>Today</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded border-2 border-[#531B24] bg-[#E7D8C3] inline-block" />
+                <span>Selected</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#6A2931] inline-block" />
+                <span>Saved Entry</span>
               </div>
             </div>
-          )}
+            <span className="italic text-xs">Mood &amp; daily dots appear on saved dates</span>
+          </div>
+        </article>
 
-          {/* Add / Edit Task Form */}
-          {showTaskForm && (
-            <form
-              onSubmit={handleSaveTask}
-              className="mb-6 p-4 sm:p-5 rounded-2xl bg-[#F3ECE2] border border-[#C6B7A2] space-y-4"
+        {/* Right Sidebar: Digital Clock + Daily Intention (Right 4 cols) */}
+        <aside className="lg:col-span-4 flex flex-col gap-4">
+          {/* Compact Digital Clock Card */}
+          <article className="bg-[#E7D8C3] text-[#531B24] border border-[#C6B7A2] rounded-2xl p-6 shadow-xs flex flex-col justify-between gap-5 relative overflow-hidden">
+            {/* Subtle corner botanical line */}
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-3 -bottom-3 w-28 h-28 text-[#531B24] opacity-10"
+              viewBox="0 0 120 120"
+              fill="none"
             >
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-xl font-semibold text-[#531B24]">
-                  {editingTaskId ? 'Edit Task' : 'New Task'}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowTaskForm(false)}
-                  className="text-[#6E585B] hover:text-[#531B24] p-1"
-                  aria-label="Close task form"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+              <path
+                d="M15 105 C35 75, 60 50, 98 22"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+              <path
+                d="M45 72 C30 62, 28 45, 38 36 C50 45, 54 58, 45 72 Z"
+                stroke="currentColor"
+                strokeWidth="1.3"
+              />
+              <path
+                d="M68 48 C82 40, 96 44, 102 58 C88 64, 74 60, 68 48 Z"
+                stroke="currentColor"
+                strokeWidth="1.3"
+              />
+            </svg>
+
+            <div className="flex items-center justify-between gap-2 relative z-10">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#531B24]" aria-hidden="true" />
+                <span className="text-xs font-semibold uppercase tracking-[0.06em] text-[#531B24]/80">
+                  Local Time
+                </span>
               </div>
+              <span className="w-2 h-2 rounded-full bg-[#531B24]" title="Live clock" />
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#6E585B] mb-1">
-                    Task Title *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={taskForm.title}
-                    onChange={(e) => setTaskForm((p) => ({ ...p, title: e.target.value }))}
-                    placeholder="What would you like to accomplish?"
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#C6B7A2] text-sm"
-                  />
-                </div>
+            <div className="flex items-center gap-2.5 relative z-10 py-2">
+              <span
+                className="text-[38px] sm:text-[42px] font-semibold text-[#531B24] tabular-nums leading-none"
+                style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
+              >
+                {clockHours}:{clockMins}
+              </span>
+              <div className="flex flex-col">
+                <span className="text-xs font-semibold uppercase tracking-[0.06em] text-[#531B24]">
+                  {clockAmPm}
+                </span>
+                <span
+                  className="text-xs font-medium text-[#6B5A5B] tabular-nums"
+                  style={{ fontFamily: '"Spline Sans Mono", monospace' }}
+                >
+                  :{clockSecs}
+                </span>
+              </div>
+            </div>
 
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#6E585B] mb-1">
-                    Description (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={taskForm.description}
-                    onChange={(e) => setTaskForm((p) => ({ ...p, description: e.target.value }))}
-                    placeholder="Add a brief note or context"
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#C6B7A2] text-sm"
-                  />
-                </div>
+            <div className="pt-3 border-t border-[#C6B7A2]/70 relative z-10 flex flex-col gap-0.5">
+              <span
+                className="text-[22px] font-semibold text-[#531B24] leading-tight"
+                style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
+              >
+                {clockWeekday}
+              </span>
+              <span className="text-[13px] text-[#6B5A5B]">{clockFullDate}</span>
+            </div>
+          </article>
 
-                <div>
-                  <label className="block text-xs font-medium text-[#6E585B] mb-1">
-                    Due Date
-                  </label>
-                  <input
-                    type="date"
-                    value={taskForm.dueDate}
-                    onChange={(e) => setTaskForm((p) => ({ ...p, dueDate: e.target.value }))}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#C6B7A2] text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#6E585B] mb-1">
-                    Time (optional)
-                  </label>
-                  <input
-                    type="time"
-                    value={taskForm.dueTime}
-                    onChange={(e) => setTaskForm((p) => ({ ...p, dueTime: e.target.value }))}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#C6B7A2] text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#6E585B] mb-1">
-                    Priority
-                  </label>
-                  <select
-                    value={taskForm.priority}
-                    onChange={(e) => setTaskForm((p) => ({ ...p, priority: e.target.value }))}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#C6B7A2] text-sm"
-                  >
-                    <option value="High">High</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Low">Low</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#6E585B] mb-1">
-                    Category (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={taskForm.category}
-                    onChange={(e) => setTaskForm((p) => ({ ...p, category: e.target.value }))}
-                    placeholder="e.g. Work, Study, Personal"
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#FAF6F0] border border-[#C6B7A2] text-sm"
-                  />
+          {/* Daily Intention Card */}
+          <div className="bg-[#FCF9F4] border border-[#E7D8C3] rounded-2xl p-5 flex flex-col gap-3 shadow-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Leaf className="w-5 h-5 text-[#531B24] mt-0.5 shrink-0" aria-hidden="true" />
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-semibold uppercase tracking-[0.06em] text-[#6B5A5B]">
+                    Daily Intention
+                  </span>
+                  {!editingIntention && (
+                    <p className="text-[13px] text-[#531B24] leading-relaxed">
+                      {intention || DEFAULT_INTENTION}
+                    </p>
+                  )}
                 </div>
               </div>
-
-              <div className="flex justify-end gap-2.5 pt-1">
+              {!editingIntention && (
                 <button
                   type="button"
-                  onClick={() => setShowTaskForm(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-medium border border-[#C6B7A2] text-[#531B24] hover:bg-[#E7D8C3]/50"
+                  onClick={() => {
+                    setIntentionInput(intention);
+                    setEditingIntention(true);
+                  }}
+                  aria-label="Edit daily intention"
+                  className="text-xs font-semibold text-[#6B5A5B] hover:text-[#531B24] underline shrink-0 cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingTask}
-                  className="px-4 py-2 rounded-xl text-xs font-medium bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] disabled:opacity-60 cursor-pointer"
-                >
-                  {savingTask ? 'Saving...' : editingTaskId ? 'Update Task' : 'Save Task'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Task List */}
-          {loadingTasks ? (
-            <LoadingSpinner label="Loading tasks..." />
-          ) : tasks.length === 0 ? (
-            <EmptyState
-              icon={CheckSquare}
-              title={
-                filter === 'all' ? 'No tasks yet' : `No ${filter} tasks`
-              }
-              description="Add a task with a due date and priority to organise your day. Completed tasks sync immediately with your Dashboard."
-              action={
-                <button
-                  type="button"
-                  onClick={openCreateTask}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#531B24] text-[#F3ECE2] text-xs font-medium hover:bg-[#6A2931] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add your first task</span>
-                </button>
-              }
-            />
-          ) : (
-            <ul className="space-y-2.5">
-              {tasks.map((task) => (
-                <li
-                  key={task._id}
-                  className={`flex items-start gap-3.5 p-3.5 rounded-xl border transition-colors ${
-                    task.isCompleted
-                      ? 'bg-[#F3ECE2]/60 border-[#C6B7A2]/40'
-                      : 'bg-[#F3ECE2]/35 border-[#C6B7A2]/70 hover:bg-[#E7D8C3]/35'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={task.isCompleted}
-                    onChange={() => handleToggleTask(task)}
-                    aria-label={`Mark "${task.title}" as ${task.isCompleted ? 'incomplete' : 'completed'}`}
-                    className="elevate-checkbox mt-0.5"
-                  />
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`text-sm font-medium ${
-                          task.isCompleted
-                            ? 'line-through text-[#6E585B]'
-                            : 'text-[#2D1418]'
-                        }`}
-                      >
-                        {task.title}
-                      </span>
-                      <span
-                        className={`text-[11px] px-2 py-0.5 rounded-full border font-medium ${
-                          PRIORITY_STYLES[task.priority] || PRIORITY_STYLES.Medium
-                        }`}
-                      >
-                        {task.priority}
-                      </span>
-                      {task.category && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#E7D8C3]/80 text-[#531B24]">
-                          {task.category}
-                        </span>
-                      )}
-                    </div>
-
-                    {task.description && (
-                      <p className="text-xs text-[#6E585B] mt-1">{task.description}</p>
-                    )}
-
-                    {task.dueDate && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-[#6E585B] mt-1.5">
-                        <Calendar className="w-3 h-3 text-[#6A2931]" />
-                        <span>
-                          {formatDateDisplay(task.dueDate)}
-                          {task.dueTime ? ` at ${task.dueTime}` : ''}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditTask(task)}
-                      className="p-1.5 rounded-lg text-[#6E585B] hover:text-[#531B24] hover:bg-[#E7D8C3]/60 transition-colors"
-                      aria-label={`Edit task ${task.title}`}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setConfirmDelete({
-                          type: 'task',
-                          id: task._id,
-                          title: 'Delete Task',
-                          message: `Are you sure you want to delete "${task.title}"?`,
-                        })
-                      }
-                      className="p-1.5 rounded-lg text-[#6E585B] hover:text-[#531B24] hover:bg-[#E7D8C3]/60 transition-colors"
-                      aria-label={`Delete task ${task.title}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        {/* SECTION 2: WATER INTAKE TRACKER */}
-        <section className="bg-[#FAF6F0] border border-[#C6B7A2]/60 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#E7D8C3] flex items-center justify-center text-[#531B24]">
-                  <Droplets className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="font-display text-2xl font-semibold text-[#531B24]">
-                    Water Intake
-                  </h2>
-                  <p className="text-xs text-[#6E585B]">Today &middot; {water.date}</p>
-                </div>
-              </div>
-
-              {!editingWaterGoal && (
-                <button
-                  type="button"
-                  onClick={() => setEditingWaterGoal(true)}
-                  className="text-xs font-medium text-[#6A2931] hover:text-[#531B24] underline underline-offset-2 cursor-pointer"
-                >
-                  Edit Goal
+                  Edit
                 </button>
               )}
             </div>
 
-            {editingWaterGoal && (
+            {editingIntention && (
+              <form onSubmit={handleSaveIntention} className="flex flex-col gap-2.5">
+                <textarea
+                  rows={2}
+                  maxLength={300}
+                  value={intentionInput}
+                  onChange={(e) => setIntentionInput(e.target.value)}
+                  placeholder={DEFAULT_INTENTION}
+                  className="w-full rounded-lg border border-[#C6B7A2] bg-[#F3ECE2] px-3 py-2 text-[13px] text-[#531B24] placeholder:text-[#6B5A5B] resize-none"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingIntention(false)}
+                    className="px-3 py-1 rounded-lg border border-[#C6B7A2] text-xs font-medium text-[#6B5A5B] hover:text-[#531B24] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingIntention}
+                    className="px-3 py-1 rounded-lg bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] text-xs font-medium disabled:opacity-60 cursor-pointer"
+                  >
+                    {savingIntention ? 'Saving...' : 'Save'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </aside>
+      </section>
+
+      {/* 4. BELOW: SELECTED DATE — DAILY REFLECTION SECTION (MOOD, HYDRATION, JOURNAL) */}
+      <section aria-label="Your Day in a Snapshot" className="flex flex-col gap-6 pt-2">
+        {/* Section Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E7D8C3]">
+          <div className="flex flex-col gap-1">
+            <h2
+              className="text-[26px] sm:text-[28px] leading-tight font-semibold text-[#531B24]"
+              style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
+            >
+              Your Day in a Snapshot
+            </h2>
+            <p className="text-[13px] text-[#6B5A5B]">
+              Showing mood, hydration, and personal journal notes for your selected date.
+            </p>
+          </div>
+
+          <div className="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-1.5 rounded-full bg-[#E7D8C3] border border-[#C6B7A2]">
+            <Calendar className="w-4 h-4 text-[#531B24]" aria-hidden="true" />
+            <span className="text-sm font-medium text-[#531B24]">
+              {formatFullDate(selectedKey)}
+            </span>
+            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${dateBadge.className}`}>
+              {dateBadge.label}
+            </span>
+          </div>
+        </div>
+
+        {/* Balanced Grid: Mood + Water side-by-side, Journal full-width below */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          {/* A. Mood Tracker */}
+          <article className="bg-[#FCF9F4] text-[#531B24] border border-[#E7D8C3] rounded-2xl p-6 shadow-xs flex flex-col justify-between gap-5 h-full">
+            <div className="flex flex-col gap-4">
+              <header className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-[#E7D8C3] text-[#531B24] flex items-center justify-center shrink-0">
+                  <Smile className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3
+                    className="text-[22px] leading-tight font-semibold text-[#531B24]"
+                    style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
+                  >
+                    How are you feeling today?
+                  </h3>
+                  <p className="text-[13px] text-[#6B5A5B]">
+                    Tap a mood to record it on your calendar
+                  </p>
+                </div>
+              </header>
+
+              {/* Mood Options Grid */}
+              <div className="flex flex-wrap gap-2.5" role="radiogroup" aria-label="Daily mood">
+                {MOODS.map((m) => {
+                  const active = mood === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => handleSelectMood(m.id)}
+                      className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#531B24] text-[#F3ECE2] border border-[#531B24] shadow-xs'
+                          : 'bg-[#F3ECE2] text-[#531B24] border border-[#E7D8C3] hover:bg-[#E7D8C3]'
+                      }`}
+                    >
+                      <span className="text-base leading-none" aria-hidden="true">
+                        {m.emoji}
+                      </span>
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#E7D8C3] flex items-center justify-between gap-2">
+              <span className="text-[13px] text-[#6B5A5B]">
+                {selectedMoodObj
+                  ? `Recorded mood: ${selectedMoodObj.label} ${selectedMoodObj.emoji}`
+                  : 'No mood recorded for this date yet.'}
+              </span>
+              {selectedMoodObj && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectMood(null)}
+                  className="text-xs font-semibold text-[#6B5A5B] hover:text-[#531B24] underline transition-colors cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </article>
+
+          {/* B. Water Intake Tracker */}
+          <article className="bg-[#FCF9F4] text-[#531B24] border border-[#E7D8C3] rounded-2xl p-6 shadow-xs flex flex-col justify-between gap-4 h-full">
+            <header className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-[#E7D8C3] text-[#531B24] flex items-center justify-center shrink-0">
+                  <Droplets className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3
+                    className="text-[22px] leading-tight font-semibold text-[#531B24]"
+                    style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
+                  >
+                    Stay Hydrated
+                  </h3>
+                  <p className="text-[13px] text-[#6B5A5B]">
+                    {formatShortMonthDate(selectedKey)}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setGoalInput(String(water.dailyGoal));
+                  setEditingGoal((prev) => !prev);
+                }}
+                className="text-xs font-semibold text-[#531B24] hover:text-[#6A2931] underline transition-colors cursor-pointer"
+              >
+                Edit Goal
+              </button>
+            </header>
+
+            {/* Inline Editable Goal Bar */}
+            {editingGoal && (
               <form
                 onSubmit={handleSaveWaterGoal}
-                className="mb-4 p-3 rounded-xl bg-[#F3ECE2] border border-[#C6B7A2] flex items-center gap-2"
+                className="bg-[#F3ECE2] rounded-lg border border-[#C6B7A2] px-3 py-2 flex items-center justify-between gap-3"
               >
-                <label htmlFor="water-goal-input" className="text-xs text-[#6E585B] shrink-0">
-                  Daily goal:
+                <label htmlFor="water-goal-input" className="text-xs font-semibold text-[#531B24]">
+                  Daily goal (glasses):
                 </label>
-                <input
-                  id="water-goal-input"
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={waterGoalInput}
-                  onChange={(e) => setWaterGoalInput(e.target.value)}
-                  className="w-16 px-2.5 py-1 rounded-lg bg-[#FAF6F0] border border-[#C6B7A2] text-sm text-center"
-                />
-                <span className="text-xs text-[#6E585B]">glasses</span>
-                <div className="ml-auto flex items-center gap-1">
+                <div className="flex items-center gap-2">
+                  <input
+                    id="water-goal-input"
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={goalInput}
+                    onChange={(e) => setGoalInput(e.target.value)}
+                    className="w-16 rounded-lg border border-[#C6B7A2] bg-[#FCF9F4] text-[#531B24] px-2 py-1 text-xs text-center"
+                    style={{ fontFamily: '"Spline Sans Mono", monospace' }}
+                  />
                   <button
                     type="submit"
                     disabled={updatingWater}
-                    className="p-1.5 rounded-lg bg-[#531B24] text-[#F3ECE2] hover:bg-[#6A2931]"
-                    aria-label="Save daily water goal"
+                    className="px-3 py-1 rounded-lg bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    <Check className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingWaterGoal(false);
-                      setWaterGoalInput(String(water.dailyGoal));
-                    }}
-                    className="p-1.5 rounded-lg border border-[#C6B7A2] text-[#6E585B]"
-                    aria-label="Cancel editing water goal"
-                  >
-                    <X className="w-3.5 h-3.5" />
+                    Save
                   </button>
                 </div>
               </form>
             )}
 
-            {/* Main Water Counter Card */}
-            <div className="p-5 rounded-2xl bg-[#E7D8C3]/55 border border-[#C6B7A2]/60 text-center">
-              <p className="font-display text-5xl font-semibold text-[#531B24]">
-                {water.glasses}
-                <span className="text-2xl text-[#6E585B] font-normal">
-                  {' '}
+            {/* Soft Beige Inner Well */}
+            <div className="bg-[#E7D8C3]/65 border border-[#E7D8C3] rounded-xl p-5 flex flex-col items-center gap-4">
+              <div className="flex items-baseline gap-1.5">
+                <span
+                  className="text-[38px] md:text-[42px] font-semibold text-[#531B24] tabular-nums leading-none"
+                  style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
+                >
+                  {water.glasses}
+                </span>
+                <span
+                  className="text-[22px] font-semibold text-[#6B5A5B] tabular-nums"
+                  style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
+                >
                   / {water.dailyGoal}
                 </span>
-              </p>
-              <p className="text-xs text-[#6E585B] mt-1">glasses today ({waterPercent}%)</p>
+                <span className="text-[13px] text-[#6B5A5B] ml-1">glasses</span>
+              </div>
 
-              {/* Progress bar */}
-              <div className="mt-4 h-2.5 rounded-full bg-[#F3ECE2] overflow-hidden">
+              {/* Progress Bar */}
+              <div className="w-full h-2.5 rounded-full bg-[#FCF9F4] border border-[#E7D8C3] overflow-hidden">
                 <div
                   className="h-full bg-[#531B24] rounded-full transition-all duration-300"
                   style={{ width: `${waterPercent}%` }}
                 />
               </div>
 
-              {/* Glass indicators (capped visually at 12) */}
-              <div className="flex flex-wrap justify-center gap-1.5 mt-4">
-                {Array.from({ length: Math.min(water.dailyGoal, 12) }).map((_, i) => (
-                  <span
-                    key={i}
-                    className={`w-5 h-6 rounded-b-md rounded-t-xs border transition-colors ${
-                      i < water.glasses
-                        ? 'bg-[#6A2931] border-[#531B24]'
-                        : 'bg-[#FAF6F0] border-[#C6B7A2]'
-                    }`}
-                  />
-                ))}
+              {/* Clickable Water Drop Indicators */}
+              <div
+                className="flex flex-wrap items-center justify-center gap-2"
+                aria-label="Water glasses visual tracker"
+              >
+                {Array.from({ length: totalDropButtons }).map((_, i) => {
+                  const count = i + 1;
+                  const filled = count <= water.glasses;
+                  return (
+                    <button
+                      key={count}
+                      type="button"
+                      disabled={updatingWater}
+                      onClick={() => handleWaterUpdate({ glasses: count })}
+                      aria-label={`Set water intake to ${count} glasses`}
+                      className={`w-7 h-8 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                        filled
+                          ? 'bg-[#531B24]/10 border-[#531B24] text-[#531B24]'
+                          : 'bg-[#FCF9F4] border-[#C6B7A2] text-[#6B5A5B] hover:border-[#531B24]'
+                      }`}
+                    >
+                      <Droplets
+                        className="w-3.5 h-3.5"
+                        fill={filled ? 'currentColor' : 'none'}
+                      />
+                    </button>
+                  );
+                })}
               </div>
 
-              {waterGoalReached && (
-                <div className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#531B24] text-[#F3ECE2] text-xs font-medium">
-                  <Sparkles className="w-3.5 h-3.5 text-[#E7D8C3]" />
-                  <span>Daily hydration goal reached!</span>
-                </div>
+              {/* Encouraging Goal Message */}
+              {water.glasses >= water.dailyGoal && (
+                <p className="text-[13px] font-medium text-[#3F624D] text-center">
+                  Goal reached! You nourished your body well today.
+                </p>
               )}
 
-              {/* Controls */}
-              <div className="mt-5 flex items-center justify-center gap-3">
+              {/* Action Buttons */}
+              <div className="flex items-center gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => handleWaterAction('decrement')}
                   disabled={updatingWater || water.glasses <= 0}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#C6B7A2] bg-[#FAF6F0] text-xs font-medium text-[#531B24] hover:bg-[#F3ECE2] disabled:opacity-40 transition-colors cursor-pointer"
+                  onClick={() => handleWaterUpdate({ action: 'decrement' })}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FCF9F4] text-[#531B24] border border-[#C6B7A2] px-3.5 py-2 text-sm font-medium hover:bg-[#F3ECE2] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <Minus className="w-3.5 h-3.5" />
+                  <Minus className="w-4 h-4" aria-hidden="true" />
                   <span>Undo</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleWaterAction('increment')}
                   disabled={updatingWater}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                  onClick={() => handleWaterUpdate({ action: 'increment' })}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] px-4 py-2 text-sm font-medium transition-colors disabled:opacity-60 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>+1 Glass</span>
                 </button>
               </div>
             </div>
-          </div>
+          </article>
 
-          {/* Recent Water History */}
-          {waterHistory.length > 0 && (
-            <div className="mt-5 pt-4 border-t border-[#C6B7A2]/50">
-              <p className="text-xs font-medium uppercase tracking-wider text-[#6E585B] mb-2.5">
-                Recent Days
-              </p>
-              <div className="space-y-1.5">
-                {waterHistory.slice(0, 4).map((entry) => (
-                  <div
-                    key={entry._id || entry.date}
-                    className="flex items-center justify-between text-xs text-[#6E585B]"
+          {/* C. Daily Journal / Short Notes (Full-width diary card below) */}
+          <article className="md:col-span-2 bg-[#FCF9F4] text-[#531B24] border border-[#E7D8C3] rounded-2xl p-6 shadow-xs flex flex-col justify-between gap-4">
+            <header className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-[#E7D8C3] text-[#531B24] flex items-center justify-center shrink-0">
+                  <NotebookPen className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3
+                    className="text-[22px] leading-tight font-semibold text-[#531B24]"
+                    style={{ fontFamily: '"Crimson Pro", "Cormorant Garamond", Georgia, serif' }}
                   >
-                    <span>{entry.date}</span>
-                    <span className="font-medium text-[#531B24]">
-                      {entry.glasses} / {entry.dailyGoal} glasses
-                    </span>
-                  </div>
-                ))}
+                    A Little About Today...
+                  </h3>
+                  <p className="text-[13px] text-[#6B5A5B]">Private notes for this date</p>
+                </div>
               </div>
-            </div>
-          )}
-        </section>
-      </div>
 
-      {/* SECTION 3: PERSONAL NOTEPAD */}
-      <section className="bg-[#FAF6F0] border border-[#C6B7A2]/60 rounded-2xl p-5 sm:p-6 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#E7D8C3] flex items-center justify-center text-[#531B24]">
-              <FileText className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="font-display text-2xl font-semibold text-[#531B24]">
-                Personal Notepad
-              </h2>
-              <p className="text-xs text-[#6E585B]">
-                Jot down reflections, reminders, and ideas privately.
-              </p>
-            </div>
-          </div>
+              {!isEditingJournal && savedJournalText.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingJournal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E7D8C3] bg-[#F3ECE2] text-[#531B24] hover:bg-[#E7D8C3] text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Edit</span>
+                </button>
+              )}
+            </header>
 
-          <button
-            type="button"
-            onClick={startNewNote}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#C6B7A2] text-xs font-medium text-[#531B24] hover:bg-[#E7D8C3]/60 transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Note</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Note Editor */}
-          <form onSubmit={handleSaveNote} className="lg:col-span-7 space-y-3.5">
-            <div>
-              <label htmlFor="note-title" className="sr-only">
-                Note Title
-              </label>
-              <input
-                id="note-title"
-                type="text"
-                value={noteTitle}
-                onChange={(e) => setNoteTitle(e.target.value)}
-                placeholder="Note title..."
-                className="w-full px-4 py-2.5 rounded-xl bg-[#F3ECE2] border border-[#C6B7A2] text-sm font-medium text-[#2D1418] placeholder:text-[#6E585B]/60"
-              />
-            </div>
-            <div>
-              <label htmlFor="note-content" className="sr-only">
-                Note Content
-              </label>
-              <textarea
-                id="note-content"
-                rows={7}
-                value={noteContent}
-                onChange={(e) => setNoteContent(e.target.value)}
-                placeholder="Write your thoughts, meeting notes, or daily reflections here..."
-                className="w-full px-4 py-3 rounded-xl bg-[#F3ECE2] border border-[#C6B7A2] text-sm text-[#2D1418] placeholder:text-[#6E585B]/60 resize-y leading-relaxed"
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-[#6E585B]">
-                {selectedNoteId ? 'Editing saved note' : 'Drafting a new note'}
-              </span>
-              <button
-                type="submit"
-                disabled={savingNote}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] text-xs font-medium transition-colors disabled:opacity-60 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{savingNote ? 'Saving...' : selectedNoteId ? 'Update Note' : 'Save Note'}</span>
-              </button>
-            </div>
-          </form>
-
-          {/* Saved Notes List */}
-          <div className="lg:col-span-5">
-            {loadingNotes ? (
-              <LoadingSpinner label="Loading notes..." />
-            ) : notes.length === 0 ? (
-              <EmptyState
-                icon={FileText}
-                title="No saved notes yet"
-                description="Write a note on the left and click Save Note to keep it here."
-              />
-            ) : (
-              <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-                {notes.map((note) => (
-                  <div
-                    key={note._id}
-                    onClick={() => selectNote(note)}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition-colors ${
-                      selectedNoteId === note._id
-                        ? 'bg-[#E7D8C3]/80 border-[#6A2931]'
-                        : 'bg-[#F3ECE2]/60 border-[#C6B7A2]/60 hover:bg-[#E7D8C3]/40'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-[#531B24] truncate font-sans">
-                        {note.title}
-                      </h3>
+            {isEditingJournal || !savedJournalText.trim() ? (
+              <div className="flex flex-col gap-3">
+                <textarea
+                  rows={4}
+                  value={journalText}
+                  onChange={(e) => setJournalText(e.target.value)}
+                  placeholder="What happened today? What made you smile? Anything you want to remember..."
+                  className="w-full rounded-xl border border-[#E7D8C3] bg-[#F3ECE2]/70 text-[#531B24] placeholder:text-[#6B5A5B] p-4 text-sm leading-relaxed focus:border-[#531B24] resize-y"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <span className="text-[13px] text-[#6B5A5B]">
+                    Write freely &mdash; saved per date
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {savedJournalText.trim() && (
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setConfirmDelete({
-                            type: 'note',
-                            id: note._id,
-                            title: 'Delete Note',
-                            message: `Are you sure you want to delete "${note.title}"?`,
-                          });
+                        onClick={() => {
+                          setJournalText(savedJournalText);
+                          setIsEditingJournal(false);
                         }}
-                        className="p-1 rounded-md text-[#6E585B] hover:text-[#531B24] hover:bg-[#FAF6F0]/70 shrink-0"
-                        aria-label={`Delete note ${note.title}`}
+                        className="px-3.5 py-2 rounded-lg border border-[#C6B7A2] text-sm font-medium text-[#6B5A5B] hover:text-[#531B24] cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        Cancel
                       </button>
-                    </div>
-                    {note.content && (
-                      <p className="text-xs text-[#6E585B] line-clamp-2 mt-1 leading-relaxed">
-                        {note.content}
-                      </p>
                     )}
-                    <p className="text-[11px] text-[#6E585B]/80 mt-2">
-                      Updated {formatDateDisplay(note.updatedAt)}
-                    </p>
+                    <button
+                      type="button"
+                      disabled={savingJournal}
+                      onClick={handleSaveJournal}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] px-4 py-2 text-sm font-medium transition-colors disabled:opacity-60 cursor-pointer"
+                    >
+                      <BookmarkCheck className="w-4 h-4" aria-hidden="true" />
+                      <span>{savingJournal ? 'Saving...' : 'Save Entry'}</span>
+                    </button>
                   </div>
-                ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col justify-between gap-4 bg-[#F3ECE2]/70 border border-[#E7D8C3] rounded-xl p-5">
+                <p className="text-sm text-[#531B24] whitespace-pre-line leading-relaxed">
+                  {savedJournalText}
+                </p>
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E7D8C3] text-[#6B5A5B]">
+                  <span className="inline-flex items-center gap-1.5 text-[13px]">
+                    <CheckCircle2 className="w-4 h-4 text-[#3F624D]" aria-hidden="true" />
+                    <span>Saved to your journal</span>
+                  </span>
+                  <span
+                    className="text-xs font-medium tabular-nums"
+                    style={{ fontFamily: '"Spline Sans Mono", monospace' }}
+                  >
+                    {formatTimeStamp(journalSavedAt)}
+                  </span>
+                </div>
               </div>
             )}
-          </div>
+          </article>
         </div>
       </section>
-
-      <ConfirmModal
-        open={Boolean(confirmDelete)}
-        title={confirmDelete?.title || 'Confirm Delete'}
-        message={confirmDelete?.message || ''}
-        confirmLabel="Delete"
-        loading={deleting}
-        onConfirm={executeDelete}
-        onCancel={() => setConfirmDelete(null)}
-      />
     </div>
   );
 };

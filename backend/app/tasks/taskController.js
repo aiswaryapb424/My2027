@@ -17,11 +17,15 @@ const parseDueDate = (value) => {
 };
 
 export const listTasks = asyncHandler(async (req, res) => {
-  const { filter = 'all' } = req.query;
+  const { filter = 'all', date } = req.query;
   const query = { userId: req.user._id };
   const { start: todayStart, end: todayEnd } = getDayBounds(new Date());
 
-  if (filter === 'today') {
+  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const [y, m, d] = date.split('-').map(Number);
+    const { start, end } = getDayBounds(new Date(y, m - 1, d));
+    query.dueDate = { $gte: start, $lte: end };
+  } else if (filter === 'today') {
     query.dueDate = { $gte: todayStart, $lte: todayEnd };
   } else if (filter === 'upcoming') {
     query.dueDate = { $gt: todayEnd };

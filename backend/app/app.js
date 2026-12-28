@@ -17,6 +17,7 @@ import habitRoutes from './habits/habitRoutes.js';
 import waterIntakeRoutes from './waterIntake/waterIntakeRoutes.js';
 import budgetRoutes from './budgets/budgetRoutes.js';
 import expenseRoutes from './expenses/expenseRoutes.js';
+import journalRoutes from './journal/journalRoutes.js';
 
 const app = express();
 
@@ -59,6 +60,7 @@ app.use('/api/habits', habitRoutes);
 app.use('/api/water-intake', waterIntakeRoutes);
 app.use('/api/budgets', budgetRoutes);
 app.use('/api/expenses', expenseRoutes);
+app.use('/api/journal', journalRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
