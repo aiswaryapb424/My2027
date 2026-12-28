@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Upload, Trash2, RefreshCw, Image as ImageIcon, Check, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Upload, Trash2, RefreshCw, Image as ImageIcon, Check, X, Sparkles } from 'lucide-react';
 import { api, getErrorMessage } from '../../api/client';
 import { useToast } from '../../store/ToastContext';
 import { LoadingSpinner } from '../../components/LoadingSpinner';
@@ -87,6 +88,7 @@ export const VisionBoardPage = () => {
       });
       setBoard(data.data.visionBoard);
       clearSelection();
+      window.dispatchEvent(new CustomEvent('vision-board-updated'));
       showToast(board ? 'Vision board replaced.' : 'Vision board uploaded!');
     } catch (err) {
       showToast(getErrorMessage(err, 'Upload failed. Please try again.'), 'error');
@@ -101,6 +103,7 @@ export const VisionBoardPage = () => {
       await api.delete('/vision-board');
       setBoard(null);
       setConfirmDeleteOpen(false);
+      window.dispatchEvent(new CustomEvent('vision-board-updated'));
       showToast('Vision board deleted.');
     } catch (err) {
       showToast(getErrorMessage(err, 'Could not delete vision board.'), 'error');
@@ -142,6 +145,14 @@ export const VisionBoardPage = () => {
             {board ? <RefreshCw className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
             <span>{board ? 'Replace Vision Board' : 'Upload Vision Board'}</span>
           </button>
+
+          <Link
+            to="/dashboard?welcome=1"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#C6B7A2] bg-[#E7D8C3] hover:bg-[#531B24] hover:text-[#F3ECE2] text-[#531B24] text-sm font-medium transition-colors"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Preview Welcome Screen</span>
+          </Link>
 
           {board && !selectedFile && (
             <button

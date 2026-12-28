@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Image as ImageIcon,
@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../store/AuthContext';
 import { useToast } from '../store/ToastContext';
 import { BotanicalBranch } from './BotanicalAccent';
+import { VisionBoardWelcome } from './VisionBoardWelcome';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -34,7 +35,49 @@ export const AppLayout = () => {
   const { user, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const workspaceRef = useRef(null);
+  const hasVisitedNonDashboardRef = useRef(false);
+
+  const isDashboard = location.pathname === '/dashboard';
+
+  const scrollToWorkspace = useCallback(() => {
+    if (workspaceRef.current) {
+      workspaceRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: window.innerHeight, behavior: 'smooth' });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isDashboard) {
+      hasVisitedNonDashboardRef.current = true;
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+
+    const params = new URLSearchParams(location.search);
+    const pendingWelcome = sessionStorage.getItem('elevate27_welcome_pending') === '1';
+    const forceWelcome =
+      pendingWelcome ||
+      Boolean(location.state?.showWelcome) ||
+      params.get('welcome') === '1';
+
+    if (pendingWelcome) {
+      sessionStorage.removeItem('elevate27_welcome_pending');
+    }
+
+    if (forceWelcome || !hasVisitedNonDashboardRef.current) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } else {
+      window.requestAnimationFrame(() => {
+        if (workspaceRef.current) {
+          window.scrollTo({ top: workspaceRef.current.offsetTop, behavior: 'instant' });
+        }
+      });
+    }
+  }, [isDashboard, location.search, location.state]);
 
   const initials = (user?.name || 'E')
     .split(' ')
@@ -121,56 +164,69 @@ export const AppLayout = () => {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F3ECE2] text-[#2D1418]">
-      {/* Desktop Persistent Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen shadow-md">
-        {sidebarContent}
-      </aside>
+    <div className="min-h-screen bg-[#F3ECE2] text-[#2D1418]">
+      {/* Post-login full-screen Vision Board Welcome curtain with parallax reveal into Dashboard */}
+      {isDashboard && <VisionBoardWelcome onScrollToWorkspace={scrollToWorkspace} />}
 
-      {/* Mobile Drawer Overlay */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-[#2D1418]/50 backdrop-blur-[1px]"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div className="relative z-50 w-72 max-w-[82vw] h-full shadow-2xl">
+      <div
+        id="workspace-shell"
+        ref={workspaceRef}
+        className={`relative z-20 min-h-screen flex bg-[#F3ECE2] text-[#2D1418] ${
+          isDashboard
+            ? 'shadow-[0_-24px_56px_rgba(45,20,24,0.14)] border-t border-[#C6B7A2]/60'
+            : ''
+        }`}
+      >
+        {/* Desktop Persistent Sidebar */}
+        <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen shadow-md">
+          {sidebarContent}
+        </aside>
+
+        {/* Mobile Drawer Overlay */}
+        {mobileOpen && (
+          <div className="fixed inset-0 z-40 lg:hidden flex">
+            <div
+              className="fixed inset-0 bg-[#2D1418]/50 backdrop-blur-[1px]"
+              onClick={() => setMobileOpen(false)}
+            />
+            <div className="relative z-50 w-72 max-w-[82vw] h-full shadow-2xl">
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                className="absolute top-5 right-4 z-50 text-[#E7D8C3] hover:text-white p-1.5 rounded-lg bg-[#6A2931]/60"
+                aria-label="Close navigation menu"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              {sidebarContent}
+            </div>
+          </div>
+        )}
+
+        {/* Main Content Area */}
+        <div className="flex-1 flex flex-col min-w-0">
+          {/* Mobile Top Bar */}
+          <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-[#531B24] text-[#F3ECE2] shadow-sm">
             <button
               type="button"
-              onClick={() => setMobileOpen(false)}
-              className="absolute top-5 right-4 z-50 text-[#E7D8C3] hover:text-white p-1.5 rounded-lg bg-[#6A2931]/60"
-              aria-label="Close navigation menu"
+              onClick={() => setMobileOpen(true)}
+              className="p-2 rounded-lg hover:bg-[#6A2931] transition-colors"
+              aria-label="Open navigation menu"
             >
-              <X className="w-5 h-5" />
+              <Menu className="w-5 h-5" />
             </button>
-            {sidebarContent}
-          </div>
+            <span className="font-display text-xl font-semibold tracking-wide">
+              Elevate&apos;27
+            </span>
+            <div className="w-8 h-8 rounded-full bg-[#E7D8C3] text-[#531B24] font-semibold text-xs flex items-center justify-center">
+              {initials}
+            </div>
+          </header>
+
+          <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+            <Outlet />
+          </main>
         </div>
-      )}
-
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Mobile Top Bar */}
-        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-[#531B24] text-[#F3ECE2] shadow-sm">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="p-2 rounded-lg hover:bg-[#6A2931] transition-colors"
-            aria-label="Open navigation menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <span className="font-display text-xl font-semibold tracking-wide">
-            Elevate&apos;27
-          </span>
-          <div className="w-8 h-8 rounded-full bg-[#E7D8C3] text-[#531B24] font-semibold text-xs flex items-center justify-center">
-            {initials}
-          </div>
-        </header>
-
-        <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
-          <Outlet />
-        </main>
       </div>
     </div>
   );

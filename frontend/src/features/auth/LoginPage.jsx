@@ -33,7 +33,8 @@ export const LoginPage = () => {
     setSubmitting(true);
     try {
       await login(email.trim(), password);
-      navigate('/dashboard', { replace: true });
+      sessionStorage.setItem('elevate27_welcome_pending', '1');
+      navigate('/dashboard', { replace: true, state: { showWelcome: true } });
     } catch (err) {
       setError(getErrorMessage(err, 'Invalid email or password.'));
     } finally {
