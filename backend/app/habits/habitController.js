@@ -6,20 +6,34 @@ import { formatDateKey } from '../shared/dateUtils.js';
 
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
+const parseMonthOptions = (source = {}) => {
+  const now = new Date();
+  const year = source.year ? Number(source.year) : now.getFullYear();
+  const month = source.month ? Number(source.month) : now.getMonth() + 1;
+  return {
+    year: Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : now.getFullYear(),
+    month: Number.isInteger(month) && month >= 1 && month <= 12 ? month : now.getMonth() + 1,
+  };
+};
+
 export const listHabits = asyncHandler(async (req, res) => {
   const { includeArchived = 'true' } = req.query;
+  const { year, month } = parseMonthOptions(req.query);
   const query = { userId: req.user._id };
   if (includeArchived === 'false') {
     query.isArchived = false;
   }
 
   const habits = await Habit.find(query).sort({ isArchived: 1, createdAt: -1 });
-  const enriched = await enrichHabitsWithStats(req.user._id, habits);
+  const enriched = await enrichHabitsWithStats(req.user._id, habits, { year, month });
   const summary = await getOverallHabitSummary(req.user._id);
 
   res.status(200).json({
     success: true,
     data: {
+      year,
+      month,
+      daysInMonth: new Date(year, month, 0).getDate(),
       habits: enriched,
       summary,
     },
@@ -28,6 +42,7 @@ export const listHabits = asyncHandler(async (req, res) => {
 
 export const createHabit = asyncHandler(async (req, res) => {
   const { name, description, category, targetFrequency, reminderTime } = req.body;
+  const { year, month } = parseMonthOptions(req.body);
 
   if (!name || !name.trim()) {
     throw new ApiError(400, 'Habit name is required.');
@@ -35,7 +50,9 @@ export const createHabit = asyncHandler(async (req, res) => {
 
   const freqType = targetFrequency?.type === 'weekly' ? 'weekly' : 'daily';
   const daysOfWeek =
-    freqType === 'weekly' && Array.isArray(targetFrequency?.daysOfWeek) && targetFrequency.daysOfWeek.length > 0
+    freqType === 'weekly' &&
+    Array.isArray(targetFrequency?.daysOfWeek) &&
+    targetFrequency.daysOfWeek.length > 0
       ? [...new Set(targetFrequency.daysOfWeek.map(Number).filter((d) => d >= 0 && d <= 6))].sort()
       : [0, 1, 2, 3, 4, 5, 6];
   const daysPerWeek =
@@ -56,7 +73,7 @@ export const createHabit = asyncHandler(async (req, res) => {
     reminderTime: reminderTime ? String(reminderTime).trim() : '',
   });
 
-  const [enriched] = await enrichHabitsWithStats(req.user._id, [habit]);
+  const [enriched] = await enrichHabitsWithStats(req.user._id, [habit], { year, month });
 
   res.status(201).json({
     success: true,
@@ -66,11 +83,12 @@ export const createHabit = asyncHandler(async (req, res) => {
 });
 
 export const getHabitById = asyncHandler(async (req, res) => {
+  const { year, month } = parseMonthOptions(req.query);
   const habit = await Habit.findOne({ _id: req.params.id, userId: req.user._id });
   if (!habit) {
     throw new ApiError(404, 'Habit not found.');
   }
-  const [enriched] = await enrichHabitsWithStats(req.user._id, [habit]);
+  const [enriched] = await enrichHabitsWithStats(req.user._id, [habit], { year, month });
   res.status(200).json({
     success: true,
     data: { habit: enriched },
@@ -78,6 +96,7 @@ export const getHabitById = asyncHandler(async (req, res) => {
 });
 
 export const updateHabit = asyncHandler(async (req, res) => {
+  const { year, month } = parseMonthOptions(req.body);
   const habit = await Habit.findOne({ _id: req.params.id, userId: req.user._id });
   if (!habit) {
     throw new ApiError(404, 'Habit not found.');
@@ -99,7 +118,9 @@ export const updateHabit = asyncHandler(async (req, res) => {
   if (targetFrequency !== undefined) {
     const freqType = targetFrequency?.type === 'weekly' ? 'weekly' : 'daily';
     const daysOfWeek =
-      freqType === 'weekly' && Array.isArray(targetFrequency?.daysOfWeek) && targetFrequency.daysOfWeek.length > 0
+      freqType === 'weekly' &&
+      Array.isArray(targetFrequency?.daysOfWeek) &&
+      targetFrequency.daysOfWeek.length > 0
         ? [...new Set(targetFrequency.daysOfWeek.map(Number).filter((d) => d >= 0 && d <= 6))].sort()
         : [0, 1, 2, 3, 4, 5, 6];
     const daysPerWeek =
@@ -110,7 +131,7 @@ export const updateHabit = asyncHandler(async (req, res) => {
   }
 
   await habit.save();
-  const [enriched] = await enrichHabitsWithStats(req.user._id, [habit]);
+  const [enriched] = await enrichHabitsWithStats(req.user._id, [habit], { year, month });
 
   res.status(200).json({
     success: true,
@@ -144,34 +165,59 @@ export const toggleHabitCompletion = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Date must be in YYYY-MM-DD format.');
   }
 
+  const { status: requestedStatus, cycle = false } = req.body;
+  const { year, month } = parseMonthOptions(req.body);
+
   const existing = await HabitCompletion.findOne({
     userId: req.user._id,
     habitId: habit._id,
     date: dateKey,
   });
 
-  let completed;
-  if (existing) {
-    await HabitCompletion.deleteOne({ _id: existing._id });
-    completed = false;
+  let nextStatus;
+  if (requestedStatus && ['done', 'partial', 'none'].includes(requestedStatus)) {
+    nextStatus = requestedStatus;
+  } else if (cycle) {
+    // Cycle: none -> done -> partial -> none (matches Stitch Monthly Habit Grid)
+    const currentStatus = existing ? (existing.status === 'partial' ? 'partial' : 'done') : 'none';
+    nextStatus = currentStatus === 'none' ? 'done' : currentStatus === 'done' ? 'partial' : 'none';
+  } else {
+    // Standard toggle: none <-> done
+    nextStatus = existing ? 'none' : 'done';
+  }
+
+  if (nextStatus === 'none') {
+    if (existing) {
+      await HabitCompletion.deleteOne({ _id: existing._id });
+    }
+  } else if (existing) {
+    existing.status = nextStatus;
+    existing.completedAt = new Date();
+    await existing.save();
   } else {
     await HabitCompletion.create({
       userId: req.user._id,
       habitId: habit._id,
       date: dateKey,
+      status: nextStatus,
       completedAt: new Date(),
     });
-    completed = true;
   }
 
-  const [enriched] = await enrichHabitsWithStats(req.user._id, [habit]);
+  const [enriched] = await enrichHabitsWithStats(req.user._id, [habit], { year, month });
   const summary = await getOverallHabitSummary(req.user._id);
 
   res.status(200).json({
     success: true,
-    message: completed ? 'Habit marked complete.' : 'Habit completion undone.',
+    message:
+      nextStatus === 'done'
+        ? 'Habit marked complete.'
+        : nextStatus === 'partial'
+          ? 'Habit marked partial.'
+          : 'Habit completion cleared.',
     data: {
-      completed,
+      completed: nextStatus === 'done',
+      status: nextStatus,
       date: dateKey,
       habit: enriched,
       summary,

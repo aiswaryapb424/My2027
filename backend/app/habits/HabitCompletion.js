@@ -19,6 +19,11 @@ const habitCompletionSchema = new mongoose.Schema(
       required: true,
       match: [/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'],
     },
+    status: {
+      type: String,
+      enum: ['done', 'partial'],
+      default: 'done',
+    },
     completedAt: {
       type: Date,
       default: Date.now,
