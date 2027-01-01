@@ -31,6 +31,7 @@ export const listExpenses = asyncHandler(async (req, res) => {
   const { start, end } = getMonthBounds(year, month);
   const baseQuery = {
     userId: req.user._id,
+    type: { $ne: 'income' },
     date: { $gte: start, $lte: end },
   };
 

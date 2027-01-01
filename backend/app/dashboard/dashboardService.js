@@ -46,6 +46,7 @@ export const getDashboardSummary = async (user) => {
     MonthlyBudget.findOne({ userId, month: currentMonth, year: currentYear }).lean(),
     Expense.find({
       userId,
+      type: { $ne: 'income' },
       date: { $gte: monthStart, $lte: monthEnd },
     }).lean(),
     Note.countDocuments({ userId }),
