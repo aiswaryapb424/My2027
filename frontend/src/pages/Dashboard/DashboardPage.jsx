@@ -173,8 +173,8 @@ export const DashboardPage = () => {
           {/* Replay Full-Screen Vision Welcome */}
           <button
             type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            title="Scroll up to your full-screen Vision Board welcome view"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-vision-welcome'))}
+            title="Open your full-screen Vision Board welcome view"
             className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E7D8C3] hover:bg-[#531B24] hover:text-[#F3ECE2] border border-[#C6B7A2] text-xs font-medium text-[#531B24] transition-colors cursor-pointer shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5" />

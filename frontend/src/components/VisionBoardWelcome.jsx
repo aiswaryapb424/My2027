@@ -2,12 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDown, Maximize2, Minimize2, Sparkles, Upload } from 'lucide-react';
 import { api } from '../api/client';
-import { useAuth } from '../store/AuthContext';
 
-/**
- * Curated Pinterest-inspired editorial mood-board tiles shown only when the user
- * has not uploaded their personal Vision Board image yet.
- */
 const EDITORIAL_FALLBACK_TILES = [
   {
     id: 'career',
@@ -21,7 +16,7 @@ const EDITORIAL_FALLBACK_TILES = [
   {
     id: 'travel',
     tag: 'Horizons',
-    caption: 'Slow mornings by the Mediterranean coast',
+    caption: 'Slow mornings by the coast',
     span: 'col-span-6 sm:col-span-4 lg:col-span-3 row-span-1',
     tone: 'from-[#EFE5D8] via-[#E2D2BF] to-[#CBB8A3]',
     image:
@@ -48,7 +43,7 @@ const EDITORIAL_FALLBACK_TILES = [
   {
     id: 'learning',
     tag: 'Growth & Study',
-    caption: 'Deep reading, mastery & lifelong curiosity',
+    caption: 'Deep reading & lifelong curiosity',
     span: 'col-span-6 sm:col-span-4 lg:col-span-3 row-span-2',
     tone: 'from-[#EFE6D9] via-[#E3D3BE] to-[#C6B7A2]',
     image:
@@ -57,7 +52,7 @@ const EDITORIAL_FALLBACK_TILES = [
   {
     id: 'abundance',
     tag: 'Financial Peace',
-    caption: 'Intentional stewardship & long-term freedom',
+    caption: 'Intentional stewardship & freedom',
     span: 'col-span-6 sm:col-span-4 lg:col-span-3 row-span-1',
     tone: 'from-[#F3ECE2] via-[#E6D6C1] to-[#CEBEA8]',
     image:
@@ -84,11 +79,20 @@ const EDITORIAL_FALLBACK_TILES = [
 ];
 
 export const VisionBoardWelcome = ({ onScrollToWorkspace }) => {
-  const { user } = useAuth();
   const [visionBoard, setVisionBoard] = useState(null);
   const [loaded, setLoaded] = useState(false);
-  const [fitMode, setFitMode] = useState('cover');
-  const [scrollState, setScrollState] = useState({ scrollY: 0, progress: 0 });
+  const [fitMode, setFitMode] = useState('cover'); // Edge-to-edge full-screen fill by default
+  const [progress, setProgress] = useState(0);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setPrefersReducedMotion(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
 
   const fetchBoard = useCallback(async () => {
     try {
@@ -108,21 +112,20 @@ export const VisionBoardWelcome = ({ onScrollToWorkspace }) => {
     return () => window.removeEventListener('vision-board-updated', handleBoardUpdated);
   }, [fetchBoard]);
 
+  // Smooth 60fps scroll progress across the 100vh reveal into the Dashboard
   useEffect(() => {
-    let ticking = false;
+    let rafId = null;
 
     const updateScroll = () => {
+      rafId = null;
       const vh = Math.max(window.innerHeight, 1);
-      const y = Math.max(0, window.scrollY);
-      const progress = Math.min(1, y / vh);
-      setScrollState({ scrollY: y, progress });
-      ticking = false;
+      const p = Math.max(0, Math.min(1, window.scrollY / vh));
+      setProgress(p);
     };
 
     const onScroll = () => {
-      if (!ticking) {
-        window.requestAnimationFrame(updateScroll);
-        ticking = true;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(updateScroll);
       }
     };
 
@@ -132,26 +135,17 @@ export const VisionBoardWelcome = ({ onScrollToWorkspace }) => {
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
   }, []);
 
-  const handleImageLoad = (e) => {
-    const { naturalWidth, naturalHeight } = e.currentTarget;
-    if (naturalWidth && naturalHeight) {
-      const ratio = naturalWidth / naturalHeight;
-      setFitMode(ratio >= 1.15 ? 'cover' : 'contain');
-    }
-  };
-
-  const { scrollY, progress } = scrollState;
-  const collageTranslateY = -(scrollY * 0.22);
-  const collageScale = 1 + progress * 0.035;
-  const textTranslateY = -(scrollY * 0.34);
-  const textOpacity = Math.max(0, 1 - progress * 1.5);
-  const curtainWashOpacity = Math.min(0.65, progress * 0.65);
-
-  const firstName = user?.name?.trim()?.split(' ')[0] || '';
   const hasPersonalBoard = Boolean(visionBoard?.imageUrl);
+
+  // Subtle GPU-only parallax & fade as the Dashboard glides smoothly over the landing screen
+  const stageOpacity = prefersReducedMotion ? 1 : Math.max(0.15, 1 - progress * 0.85);
+  const stageScale = prefersReducedMotion ? 1 : 1 - progress * 0.03;
+  const stageTranslateY = prefersReducedMotion ? 0 : -(progress * 32);
+  const controlsOpacity = prefersReducedMotion ? 1 : Math.max(0, 1 - progress * 1.8);
 
   return (
     <section
@@ -160,56 +154,61 @@ export const VisionBoardWelcome = ({ onScrollToWorkspace }) => {
         progress >= 0.98 ? 'pointer-events-none' : ''
       }`}
     >
-      {/* 1. IMMERSIVE VISION BOARD LAYER (PARALLAX) */}
+      {/* 1. FULL-BLEED 100vw x 100vh VISION BOARD CANVAS (ZERO BARS STEALING HEIGHT) */}
       <div
-        className="absolute inset-0 will-change-transform transition-opacity duration-700"
+        className="absolute inset-0 w-full h-full will-change-transform transition-opacity duration-300"
         style={{
-          opacity: loaded ? 1 : 0,
-          transform: `translate3d(0, ${collageTranslateY}px, 0) scale(${collageScale})`,
+          opacity: loaded ? stageOpacity : 0,
+          transform: `translate3d(0, ${stageTranslateY}px, 0) scale(${stageScale})`,
         }}
       >
         {hasPersonalBoard ? (
-          <div className="relative w-full h-full p-2.5 sm:p-4 lg:p-5 bg-[#F3ECE2]">
-            <div className="relative w-full h-full rounded-[26px] overflow-hidden border border-[#C6B7A2]/80 shadow-[0_14px_42px_rgba(83,27,36,0.10)] bg-[#FAF6F0]">
-              {fitMode === 'contain' && (
-                <img
-                  src={visionBoard.imageUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-35"
-                />
-              )}
+          <div className="relative w-full h-full bg-[#F3ECE2]">
+            {fitMode === 'contain' && (
               <img
                 src={visionBoard.imageUrl}
-                alt="Your Personal Vision Board"
-                onLoad={handleImageLoad}
-                className={`relative z-10 w-full h-full transition-all duration-500 ${
-                  fitMode === 'cover' ? 'object-cover' : 'object-contain p-3 sm:p-5'
-                }`}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover scale-105 opacity-20"
               />
-            </div>
+            )}
+            <img
+              src={visionBoard.imageUrl}
+              alt="Your Personal Vision Board"
+              className={`relative z-10 w-full h-full object-center transition-all duration-300 ${
+                fitMode === 'cover' ? 'object-cover' : 'object-contain'
+              }`}
+            />
           </div>
         ) : (
-          <div className="w-full h-full p-3 sm:p-5 lg:p-6 bg-[#F3ECE2]">
-            <div className="grid grid-cols-12 grid-rows-3 gap-3 sm:gap-4 w-full h-full">
+          <div className="w-full h-full p-2.5 sm:p-4 bg-[#F3ECE2]">
+            <div className="grid grid-cols-12 grid-rows-3 gap-2.5 sm:gap-3.5 w-full h-full">
               {EDITORIAL_FALLBACK_TILES.map((tile) => (
                 <div
                   key={tile.id}
-                  className={`${tile.span} relative rounded-2xl sm:rounded-[22px] overflow-hidden bg-gradient-to-br ${tile.tone} border border-[#C6B7A2]/75 shadow-[0_6px_24px_rgba(83,27,36,0.06)] group`}
+                  className={`${tile.span} relative rounded-2xl p-1.5 bg-[#FFFCF8] border border-[#D9C8B4] shadow-[0_6px_20px_rgba(83,27,36,0.07)] flex flex-col overflow-hidden group`}
                 >
-                  <img
-                    src={tile.image}
-                    alt={tile.caption}
-                    loading="eager"
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                    }}
-                    className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03] saturate-[0.9] contrast-[0.98]"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#2D1418]/40 via-transparent to-transparent opacity-75" />
-                  <span className="absolute bottom-3 left-3.5 px-2.5 py-1 rounded-full bg-[#FAF6F0]/88 backdrop-blur-[2px] text-[10px] font-medium tracking-[0.14em] uppercase text-[#531B24]">
-                    {tile.tag}
-                  </span>
+                  <div
+                    className={`relative flex-1 rounded-xl overflow-hidden bg-gradient-to-br ${tile.tone}`}
+                  >
+                    <img
+                      src={tile.image}
+                      alt={tile.caption}
+                      loading="eager"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
+                    />
+                  </div>
+                  <div className="pt-1.5 px-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold tracking-[0.14em] uppercase text-[#531B24] truncate">
+                      {tile.tag}
+                    </span>
+                    <span className="hidden xl:inline text-[10px] text-[#6E585B] truncate">
+                      {tile.caption}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -217,116 +216,76 @@ export const VisionBoardWelcome = ({ onScrollToWorkspace }) => {
         )}
       </div>
 
-      {/* 2. SUBTLE WARM CREAM TRANSLUCENT OVERLAY FOR READABILITY */}
+      {/* 2. ULTRA-MINIMAL FLOATING CORNER CONTROLS (NEVER CROPS OR BLOCKS THE BOARD) */}
       <div
-        aria-hidden="true"
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(ellipse 62% 52% at 50% 48%, rgba(250, 246, 240, 0.90) 0%, rgba(243, 236, 226, 0.68) 46%, rgba(243, 236, 226, 0.22) 100%)',
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="absolute inset-x-0 bottom-0 h-32 pointer-events-none bg-gradient-to-t from-[#F3ECE2] via-[#F3ECE2]/60 to-transparent"
-      />
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 pointer-events-none bg-[#F3ECE2]"
-        style={{ opacity: curtainWashOpacity }}
-      />
-
-      {/* 3. MINIMAL FLOATING TOP BAR */}
-      <header
-        className="relative z-20 flex items-center justify-between px-6 sm:px-10 pt-6 sm:pt-8"
-        style={{ opacity: textOpacity }}
+        className="absolute top-4 left-4 sm:top-5 sm:left-6 z-20"
+        style={{ opacity: controlsOpacity }}
       >
-        <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#531B24] text-[#F3ECE2] border border-[#6A2931] shadow-sm">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#531B24]/92 text-[#F3ECE2] border border-[#6A2931] shadow-md">
           <Sparkles className="w-3.5 h-3.5 text-[#E7D8C3]" />
-          <span className="font-display text-lg font-semibold tracking-wide">
+          <span className="font-display text-base font-semibold tracking-wide">
             Elevate&apos;27
           </span>
         </div>
-
-        <div className="flex items-center gap-2.5">
-          {hasPersonalBoard ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setFitMode((m) => (m === 'cover' ? 'contain' : 'cover'))}
-                title={fitMode === 'cover' ? 'Show entire image uncropped' : 'Fill screen'}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FAF6F0]/88 backdrop-blur-xs border border-[#C6B7A2] text-xs font-medium text-[#531B24] hover:bg-[#FAF6F0] transition-colors cursor-pointer"
-              >
-                {fitMode === 'cover' ? (
-                  <>
-                    <Minimize2 className="w-3.5 h-3.5 text-[#6A2931]" />
-                    <span className="hidden sm:inline">Fit Board</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="w-3.5 h-3.5 text-[#6A2931]" />
-                    <span className="hidden sm:inline">Fill Screen</span>
-                  </>
-                )}
-              </button>
-              <Link
-                to="/vision-board"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] text-xs font-medium transition-colors shadow-xs"
-              >
-                <span>Edit Board</span>
-              </Link>
-            </>
-          ) : (
-            <Link
-              to="/vision-board"
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#531B24] hover:bg-[#6A2931] text-[#F3ECE2] text-xs font-medium transition-colors shadow-sm"
-            >
-              <Upload className="w-3.5 h-3.5 text-[#E7D8C3]" />
-              <span>Personalize Vision Board</span>
-            </Link>
-          )}
-        </div>
-      </header>
-
-      {/* 4. CENTERED EDITORIAL GREETING IN SIGNATURE BURGUNDY & CREAM */}
-      <div
-        className="relative z-20 flex flex-col items-center justify-center text-center px-6 h-[calc(100vh-9.5rem)] will-change-transform"
-        style={{
-          opacity: textOpacity,
-          transform: `translate3d(0, ${textTranslateY}px, 0)`,
-        }}
-      >
-        <div className="max-w-2xl mx-auto px-6 sm:px-10 py-7 sm:py-9 rounded-3xl">
-          <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#E7D8C3]/90 border border-[#C6B7A2] text-[11px] font-medium uppercase tracking-[0.22em] text-[#531B24] mb-5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#6A2931]" />
-            {firstName ? `${firstName}'s Vision Sanctuary` : 'Your Vision Sanctuary'}
-          </span>
-
-          <h1 className="font-display text-4xl sm:text-5xl md:text-6xl font-semibold tracking-[-0.01em] leading-[1.12] text-[#531B24]">
-            Welcome back. Your future starts here.
-          </h1>
-
-          <p className="mt-4 text-sm sm:text-base md:text-[17px] font-normal text-[#6E585B] tracking-[0.01em] max-w-lg mx-auto leading-relaxed">
-            Take a moment. Remember what you&apos;re working towards.
-          </p>
-        </div>
       </div>
 
-      {/* 5. MINIMAL SCROLL INDICATOR AT BOTTOM */}
       <div
-        className="absolute inset-x-0 bottom-6 sm:bottom-8 z-20 flex justify-center"
-        style={{ opacity: textOpacity }}
+        className="absolute top-4 right-4 sm:top-5 sm:right-6 z-20 flex items-center gap-2"
+        style={{ opacity: controlsOpacity }}
+      >
+        {hasPersonalBoard ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setFitMode((m) => (m === 'cover' ? 'contain' : 'cover'))}
+              title={fitMode === 'cover' ? 'Show entire board uncropped' : 'Fill entire page'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFCF8]/92 border border-[#D9C8B4] text-xs font-medium text-[#531B24] hover:bg-[#FFFCF8] shadow-md transition-colors cursor-pointer"
+            >
+              {fitMode === 'cover' ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5 text-[#6A2931]" />
+                  <span className="hidden sm:inline">Fit Full</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5 text-[#6A2931]" />
+                  <span className="hidden sm:inline">Fill Page</span>
+                </>
+              )}
+            </button>
+            <Link
+              to="/vision-board"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#531B24]/92 hover:bg-[#6A2931] text-[#F3ECE2] text-xs font-medium shadow-md transition-colors"
+            >
+              <span>Edit Board</span>
+            </Link>
+          </>
+        ) : (
+          <Link
+            to="/vision-board"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#531B24]/92 hover:bg-[#6A2931] text-[#F3ECE2] text-xs font-medium shadow-md transition-colors"
+          >
+            <Upload className="w-3.5 h-3.5 text-[#E7D8C3]" />
+            <span>Upload Your Vision Board</span>
+          </Link>
+        )}
+      </div>
+
+      {/* 3. FLOATING "SCROLL TO WORKSPACE" PILL AT BOTTOM */}
+      <div
+        className="absolute inset-x-0 bottom-5 z-20 flex justify-center pointer-events-none"
+        style={{ opacity: controlsOpacity }}
       >
         <button
           type="button"
           onClick={onScrollToWorkspace}
-          aria-label="Scroll down to your dashboard"
-          className="group inline-flex flex-col items-center gap-2 px-5 py-2 rounded-full text-[#531B24] hover:text-[#6A2931] transition-colors cursor-pointer"
+          aria-label="Scroll to workspace"
+          className="pointer-events-auto group inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-[#FFFCF8]/92 hover:bg-[#FFFCF8] border border-[#D9C8B4] shadow-lg text-[#531B24] transition-colors cursor-pointer"
         >
-          <span className="text-[11px] font-medium uppercase tracking-[0.24em] text-[#531B24]/85 group-hover:text-[#531B24] transition-colors">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.22em]">
             Scroll to workspace
           </span>
-          <span className="w-8 h-8 rounded-full bg-[#531B24] text-[#F3ECE2] border border-[#6A2931] flex items-center justify-center shadow-sm group-hover:bg-[#6A2931] transition-colors animate-gentle-float">
+          <span className="w-6 h-6 rounded-full bg-[#531B24] text-[#F3ECE2] flex items-center justify-center group-hover:bg-[#6A2931] transition-colors animate-gentle-float">
             <ArrowDown className="w-3.5 h-3.5" />
           </span>
         </button>

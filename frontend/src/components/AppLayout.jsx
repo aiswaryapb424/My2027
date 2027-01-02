@@ -37,19 +37,30 @@ export const AppLayout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+
   const workspaceRef = useRef(null);
   const hasVisitedNonDashboardRef = useRef(false);
 
   const isDashboard = location.pathname === '/dashboard';
 
   const scrollToWorkspace = useCallback(() => {
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     if (workspaceRef.current) {
-      workspaceRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      workspaceRef.current.scrollIntoView({
+        behavior: reduced ? 'auto' : 'smooth',
+        block: 'start',
+      });
     } else {
-      window.scrollTo({ top: window.innerHeight, behavior: 'smooth' });
+      window.scrollTo({
+        top: window.innerHeight,
+        behavior: reduced ? 'auto' : 'smooth',
+      });
     }
   }, []);
 
+  // Position scroll cleanly on route changes
   useEffect(() => {
     if (!isDashboard) {
       hasVisitedNonDashboardRef.current = true;
@@ -70,6 +81,9 @@ export const AppLayout = () => {
 
     if (forceWelcome || !hasVisitedNonDashboardRef.current) {
       window.scrollTo({ top: 0, behavior: 'instant' });
+      if (params.get('welcome') === '1') {
+        navigate('/dashboard', { replace: true });
+      }
     } else {
       window.requestAnimationFrame(() => {
         if (workspaceRef.current) {
@@ -77,7 +91,19 @@ export const AppLayout = () => {
         }
       });
     }
-  }, [isDashboard, location.search, location.state]);
+  }, [isDashboard, location.search, location.state, navigate]);
+
+  // Smoothly scroll back up to Vision Welcome when clicked from Dashboard header
+  useEffect(() => {
+    const handleReopenWelcome = () => {
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+    };
+    window.addEventListener('open-vision-welcome', handleReopenWelcome);
+    return () => window.removeEventListener('open-vision-welcome', handleReopenWelcome);
+  }, []);
 
   const initials = (user?.name || 'E')
     .split(' ')
@@ -113,10 +139,8 @@ export const AppLayout = () => {
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#531B24] text-[#F3ECE2] relative overflow-hidden">
-      {/* Subtle botanical background ornament */}
       <BotanicalBranch className="w-40 h-40 text-[#C6B7A2]/10 absolute -bottom-4 -right-4 pointer-events-none" />
 
-      {/* Brand Wordmark */}
       <div className="px-6 pt-7 pb-6 border-b border-[#6A2931]/70">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-[#6A2931] border border-[#C6B7A2]/30 flex items-center justify-center">
@@ -131,7 +155,6 @@ export const AppLayout = () => {
         </p>
       </div>
 
-      {/* Primary Navigation */}
       <nav aria-label="Main Navigation" className="flex-1 px-3.5 py-5 space-y-1.5 overflow-y-auto">
         {renderNavLinks(NAV_ITEMS)}
 
@@ -140,7 +163,6 @@ export const AppLayout = () => {
         {renderNavLinks(SECONDARY_ITEMS)}
       </nav>
 
-      {/* User Profile & Logout */}
       <div className="p-4 border-t border-[#6A2931]/70 bg-[#46151D]/60 relative z-10">
         <div className="flex items-center gap-3 mb-3">
           <div className="w-9 h-9 rounded-full bg-[#E7D8C3] text-[#531B24] font-semibold text-sm flex items-center justify-center shrink-0">
@@ -165,7 +187,7 @@ export const AppLayout = () => {
 
   return (
     <div className="min-h-screen bg-[#F3ECE2] text-[#2D1418]">
-      {/* Post-login full-screen Vision Board Welcome curtain with parallax reveal into Dashboard */}
+      {/* Unobstructed full-screen Vision Board Welcome smoothly revealed into Dashboard */}
       {isDashboard && <VisionBoardWelcome onScrollToWorkspace={scrollToWorkspace} />}
 
       <div
